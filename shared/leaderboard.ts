@@ -85,8 +85,8 @@ export interface SeasonRow {
 	position: number;
 }
 
-/** Which of a row's three numbers the season table is ordered on. */
-export type SeasonSort = 'won' | 'rating' | 'played';
+/** Which of a row's numbers the season table is ordered on. */
+export type SeasonSort = 'won' | 'rating' | 'played' | 'winRate';
 
 /**
  * What each sort compares, most significant first, all of them bigger first.
@@ -97,16 +97,27 @@ export type SeasonSort = 'won' | 'rating' | 'played';
  * `played` alone would draw those three numbers with an arbitrary order inside
  * each of them and call it a table.
  */
-const SEASON_SORT_KEYS: Record<SeasonSort, (row: SeasonRow) => number[]> = {
+const SEASON_SORT_KEYS: Record<SeasonSort, (row: SeasonRow, floor: number) => number[]> = {
 	won: row => [row.wins, row.movement],
 	rating: row => [row.movement, row.wins],
 	played: row => [row.appearances, row.wins, row.movement],
+	// Qualified or not first, so one game won from one played cannot top the
+	// table on 100%. Equal shares are equal doubles, since division rounds
+	// correctly, so two players on 2 of 4 and 1 of 2 do reach the wins key.
+	winRate: (row, floor) => [row.appearances >= floor ? 1 : 0, row.wins / row.appearances, row.wins, row.movement],
 };
 
+/**
+ * How many games a player needs for their share of wins to count: half of
+ * whoever has played the most, rounded up. Relative rather than a fixed number
+ * so it means the same thing three games into a season and thirty.
+ */
+const winRateFloor = (rows: SeasonRow[]): number => Math.ceil(Math.max(0, ...rows.map(row => row.appearances)) / 2);
+
 /** Bigger first, key by key. Zero only when the rows genuinely tie. */
-const compareSeasonRows = (sort: SeasonSort, a: SeasonRow, b: SeasonRow): number => {
+const compareSeasonRows = (sort: SeasonSort, floor: number, a: SeasonRow, b: SeasonRow): number => {
 	const keys = SEASON_SORT_KEYS[sort];
-	const [left, right] = [keys(a), keys(b)];
+	const [left, right] = [keys(a, floor), keys(b, floor)];
 
 	for (let index = 0; index < left.length; index++) {
 		if (left[index] !== right[index]) return right[index] - left[index];
@@ -127,8 +138,8 @@ const compareSeasonRows = (sort: SeasonSort, a: SeasonRow, b: SeasonRow): number
  * opinion and not everybody shares it. Wins put the player who turned up six
  * times and won three above the one who turned up once and won it. That is the
  * point of the column, and it is also the thing somebody hunting for the in-form
- * player is arguing with. The other two orders are the same rows read a
- * different way round, never a different set of rows.
+ * player is arguing with, which is what `winRate` is for. The other orders are
+ * the same rows read a different way round, never a different set of rows.
  *
  * Which is also why each row carries its last few results: the order says how
  * the season went overall and says nothing about where it is going, and the
@@ -176,7 +187,8 @@ export const getSeasonTable = (
 		}
 	}
 
-	const ordered = [...rows.values()].sort((a, b) => compareSeasonRows(sort, a, b) || (a.uid < b.uid ? -1 : 1));
+	const floor = winRateFloor([...rows.values()]);
+	const ordered = [...rows.values()].sort((a, b) => compareSeasonRows(sort, floor, a, b) || (a.uid < b.uid ? -1 : 1));
 
 	let position = 0;
 
@@ -184,11 +196,15 @@ export const getSeasonTable = (
 		// Every key the sort compared, not just the column it is named after. Two
 		// players level on wins but apart on movement are in a real, meaningful
 		// order, not a tie, and the same goes for two level on appearances.
-		if (index > 0 && compareSeasonRows(sort, ordered[index - 1], row) !== 0) position = index;
+		if (index > 0 && compareSeasonRows(sort, floor, ordered[index - 1], row) !== 0) position = index;
 
 		return { ...row, position };
 	});
 };
+
+/** The share of games won, as a whole percentage, the number the win rate sort orders on. */
+export const winShare = ({ appearances, wins }: Pick<SeasonRow, 'appearances' | 'wins'>): number =>
+	Math.round((wins / appearances) * 100);
 
 /**
  * A season's rating movement on the displayed 0–100 scale, so it agrees with

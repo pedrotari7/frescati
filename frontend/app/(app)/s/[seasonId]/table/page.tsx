@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { TrophyIcon } from '@heroicons/react/24/outline';
 import * as stylex from '@stylexjs/stylex';
-import { getRatingLadder, getSeasonTable, toDisplayMovement } from '@shared/leaderboard';
+import { getRatingLadder, getSeasonTable, toDisplayMovement, winShare } from '@shared/leaderboard';
 import type { LadderRow, SeasonResult, SeasonRow, SeasonSort } from '@shared/leaderboard';
 import type { AppUser } from '@shared/types';
 import { toDisplayRating } from '@shared/rating';
@@ -128,26 +128,29 @@ const styles = stylex.create({
 type Tab = 'season' | 'all-time';
 
 /**
- * The three ways to read a season, in the order the control offers them, the
+ * The ways to read a season, in the order the control offers them, the
  * default first. `getSeasonTable` carries the argument for why that one leads.
  */
 const SORTS: { key: SeasonSort; label: string }[] = [
 	{ key: 'won', label: 'Won' },
 	{ key: 'rating', label: 'Rating' },
 	{ key: 'played', label: 'Played' },
+	{ key: 'winRate', label: 'Win %' },
 ];
 
 /**
  * What each order means, said under the table it drew.
  *
- * A sentence per sort rather than one for all three, because the numbers on a
+ * A sentence per sort rather than one for all of them, because the numbers on a
  * row never move, only their order does. Somebody who missed which column is
- * leading has nothing else on the screen to tell the three tables apart.
+ * leading has nothing else on the screen to tell the tables apart.
  */
 const SORT_NOTES: Record<SeasonSort, string> = {
 	won: 'Ordered on games won, then on how much rating you gained, who had a good season, rather than who is best.',
 	rating: 'Ordered on rating gained, then on games won. How far the season moved you, where beating a stronger side counts for more than beating a weaker one.',
 	played: 'Ordered on games played, then on games won. Who turned up, rather than how it went once they were there.',
+	winRate:
+		'Ordered on the share of games won, then on games won. Only counts once you have played at least half as many games as whoever has played the most, so one win from one game does not top the table. Everybody short of that follows, in the same order.',
 };
 
 /**
@@ -317,7 +320,9 @@ const TableRow = ({
 			<div {...stylex.props(styles.body)}>
 				<p {...stylex.props(styles.name, utils.truncate)}>{displayNameOf(profile)}</p>
 				<p {...stylex.props(styles.played)}>
-					{'wins' in row ? `${row.appearances} played · ${row.wins} won` : `${row.games} played`}
+					{'wins' in row
+						? `${row.appearances} played · ${row.wins} won · ${winShare(row)}%`
+						: `${row.games} played`}
 				</p>
 			</div>
 

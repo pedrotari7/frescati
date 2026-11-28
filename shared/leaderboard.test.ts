@@ -1,4 +1,4 @@
-import { FORM_LENGTH, getRatingLadder, getSeasonTable, toDisplayMovement } from './leaderboard';
+import { FORM_LENGTH, getRatingLadder, getSeasonTable, toDisplayMovement, winShare } from './leaderboard';
 import { BASE_ELO, PROVISIONAL_GAMES } from './rating';
 import type { AppUser, PlayerRating, RatingLedgerEntry } from './types';
 
@@ -259,6 +259,50 @@ describe('getSeasonTable', () => {
 		expect(table.map(row => row.position)).toEqual([0, 0]);
 	});
 
+	/** A game where everyone in `positions` was rated off and back to the same number. */
+	const flat = (gameId: string, positions: Record<string, number>) => {
+		const elos = Object.fromEntries(Object.keys(positions).map(uid => [uid, 1000]));
+		return entry(gameId, 's1', positions, elos, elos);
+	};
+
+	it('orders on the share of games won', () => {
+		const table = getSeasonTable(
+			[
+				flat('g1', { a: 0, b: 0, c: 0 }),
+				flat('g2', { a: 0, b: 0, c: 0 }),
+				flat('g3', { a: 1, b: 0 }),
+				flat('g4', { a: 1, b: 1 }),
+			],
+			's1',
+			'winRate'
+		);
+
+		// c won both of two, b three of four, a two of four.
+		expect(table.map(row => row.uid)).toEqual(['c', 'b', 'a']);
+	});
+
+	// One game and one win would otherwise top the table on 100%.
+	it('puts anybody short of half the games of the most regular player below the rest', () => {
+		const table = getSeasonTable(
+			[flat('g1', { a: 0, d: 0 }), flat('g2', { a: 0 }), flat('g3', { a: 1 }), flat('g4', { a: 1 })],
+			's1',
+			'winRate'
+		);
+
+		expect(table.map(row => row.uid)).toEqual(['a', 'd']);
+	});
+
+	it('puts more wins first between two on the same share', () => {
+		const table = getSeasonTable(
+			[flat('g1', { x: 0, y: 0 }), flat('g2', { x: 0, y: 1 }), flat('g3', { x: 1 }), flat('g4', { x: 1 })],
+			's1',
+			'winRate'
+		);
+
+		expect(table.map(row => row.uid)).toEqual(['x', 'y']);
+		expect(table.map(row => row.position)).toEqual([0, 1]);
+	});
+
 	it('survives a ledger entry written before positions existed', () => {
 		const legacy = { ...entry('g1', 's1', {}, { a: 1000 }, { a: 1010 }) };
 		delete (legacy as Partial<RatingLedgerEntry>).positions;
@@ -338,6 +382,13 @@ describe('the form guide', () => {
 		const form = formOf([result('g1', 1, 0), { ...result('g2', 8, 0), seasonId: 's2' }, result('g3', 15, 1)]);
 
 		expect(form.map(game => game.gameId)).toEqual(['g1', 'g3']);
+	});
+});
+
+describe('winShare', () => {
+	it('is the share of games won as a whole percentage', () => {
+		expect(winShare({ appearances: 3, wins: 2 })).toBe(67);
+		expect(winShare({ appearances: 4, wins: 0 })).toBe(0);
 	});
 });
 
