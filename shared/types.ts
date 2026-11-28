@@ -160,9 +160,9 @@ export interface AppUser {
 	/** Absent on anybody who hasn't signed in since this was added. */
 	client?: ClientInfo;
 	/**
-	 * Absent until they've played a rated game, or an app admin set them a
-	 * starting point. A player with neither is rated at 50 rather than carrying
-	 * a stored placeholder, the same reasoning as a missing response document.
+	 * Absent until they've played a rated game. An absent rating is rated at 50
+	 * rather than carrying a stored placeholder, the same reasoning as a missing
+	 * response document.
 	 */
 	rating?: PlayerRating;
 	/**
@@ -204,15 +204,15 @@ export interface PushDevice {
  * tell them apart, and the clamp quietly breaks the zero-sum property the
  * update relies on. `toDisplayRating` in `rating.ts` does the mapping.
  *
- * Written only by the rating functions; security
- * rules freeze it against client writes the same way `isAppAdmin` is frozen.
+ * Written only by the rating functions; security rules freeze it against
+ * client writes the same way `isAppAdmin` is frozen.
  */
 export interface PlayerRating {
 	elo: number;
 	/**
-	 * Rated games played. Drives the provisional K-factor and, at zero, marks
-	 * this as a starting point an admin set rather than a rating anybody
-	 * earned. See `hasPlayed` in `rating.ts`.
+	 * Rated games played. Drives the provisional K-factor and, at zero, marks a
+	 * stored rating nobody earned, which only data from before the reset to 50
+	 * can hold. See `hasPlayed` in `rating.ts`.
 	 */
 	games: number;
 	updatedAt: string;

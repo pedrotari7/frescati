@@ -451,7 +451,7 @@ export const replayRatingsFrom = async (
 
 	// From scratch, everybody goes back to unrated rather than to what the
 	// ledger says they carried in, and that has to happen even with an empty
-	// ledger, since a starting rating nobody has played on is in none of it.
+	// ledger, since a rating left over from before the reset, on no games, is in none of it.
 	let cleared = 0;
 
 	if (fromScratch) cleared = await clearEveryRating();

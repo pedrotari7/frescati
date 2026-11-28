@@ -95,9 +95,9 @@ describe('hasPlayed', () => {
 		expect(hasPlayed(undefined)).toBe(false);
 	});
 
-	// The distinction the whole starting-rating feature turns on: a real stored
-	// rating that nobody earned.
-	it('is false for a starting rating an admin set', () => {
+	// A real stored rating that nobody earned, which only data from before the
+	// reset to 50 can hold.
+	it('is false for a stored rating on zero games', () => {
 		expect(hasPlayed(rated(1200, 0))).toBe(false);
 	});
 
