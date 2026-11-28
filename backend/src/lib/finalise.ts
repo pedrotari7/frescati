@@ -63,16 +63,24 @@ export interface GameRatings {
 /** Run a pile of writes as however many batches it takes. */
 const commitAll = (writes: ((batch: WriteBatch) => void)[]): Promise<void> => commitInBatches(db, writes);
 
+/** What a game's rating is built from, read once and independent of any ladder. */
+export interface RatedGameInputs {
+	lineup: TournamentTeams;
+	/** Only the matches that count, see `selectPlayedMatches`. */
+	matches: TournamentMatch[];
+	/** Who the group voted for, once its vote has been counted. */
+	motm: string[];
+}
+
 /**
- * What one game would do to the ladder, given the ratings as they stand right
- * now. `null` when there is nothing to rate.
+ * Read what a game is rated from: the lineup, the matches that were played and
+ * the counted vote. `null` when there is nothing to rate.
  */
-export const computeGameRatings = async (
+export const loadRatedGame = async (
 	seasonId: string,
 	gameId: string,
-	season: Season,
-	at: string
-): Promise<GameRatings | null> => {
+	season: Season
+): Promise<RatedGameInputs | null> => {
 	const gameRef = db.doc(`seasons/${seasonId}/games/${gameId}`);
 
 	const [teamsSnap, matchesSnap, decision] = await Promise.all([
@@ -106,16 +114,26 @@ export const computeGameRatings = async (
 	// every team a joint first.
 	if (matches.length === 0) return null;
 
+	return { lineup, matches, motm: decision?.winners ?? [] };
+};
+
+/**
+ * What a game does to a ladder, given a way to look a rating up. Pure: it
+ * touches no database, so a preview can rate games off an in-memory ladder with
+ * exactly the arithmetic the app uses.
+ */
+export const rateGame = (
+	{ lineup, matches, motm }: RatedGameInputs,
+	ratingOf: (uid: string) => PlayerRating | undefined,
+	at: string
+): GameRatings => {
 	const standings = getStandings(lineup.teams.length, matches);
-	const uids = lineup.teams.flatMap(team => team.uids);
-	const profiles = await getProfiles([...new Set(uids)]);
 
 	const players: RatingInput[] = lineup.teams.flatMap(team =>
-		team.uids.map(uid => ({ uid, rating: profiles.get(uid)?.rating, team: team.index }))
+		team.uids.map(uid => ({ uid, rating: ratingOf(uid), team: team.index }))
 	);
 
 	const positions = getPositions(standings);
-	const motm = decision?.winners ?? [];
 
 	// The football first, then the vote, two separate statements about the
 	// evening, added together into the one movement a player sees. A game
@@ -123,7 +141,7 @@ export const computeGameRatings = async (
 	// it up when the count closes and asks for a replay.
 	const changes = applyMotmBonus(getRatingChanges(players, matches, positions), motm);
 
-	const before = Object.fromEntries(changes.map(change => [change.uid, profiles.get(change.uid)?.rating ?? null]));
+	const before = Object.fromEntries(changes.map(change => [change.uid, ratingOf(change.uid) ?? null]));
 
 	return {
 		standings,
@@ -135,13 +153,32 @@ export const computeGameRatings = async (
 		// answer to a question nobody asked of it.
 		seedElo: Object.values(before).some(rating => rating === null) ? BASE_ELO : null,
 		after: Object.fromEntries(
-			changes.map(change => [change.uid, applyRatingChange(profiles.get(change.uid)?.rating, change, at)])
+			changes.map(change => [change.uid, applyRatingChange(ratingOf(change.uid), change, at)])
 		),
 		// Where each player finished, who they were actually alongside, and the
 		// two halves of the swing. The seeder writes the same four, which is why
 		// they are built in one place.
 		...getLedgerBreakdown(players, positions, changes),
 	};
+};
+
+/**
+ * What one game would do to the ladder, given the ratings as they stand right
+ * now. `null` when there is nothing to rate.
+ */
+export const computeGameRatings = async (
+	seasonId: string,
+	gameId: string,
+	season: Season,
+	at: string
+): Promise<GameRatings | null> => {
+	const inputs = await loadRatedGame(seasonId, gameId, season);
+
+	if (!inputs) return null;
+
+	const profiles = await getProfiles([...new Set(inputs.lineup.teams.flatMap(team => team.uids))]);
+
+	return rateGame(inputs, uid => profiles.get(uid)?.rating, at);
 };
 
 /**
