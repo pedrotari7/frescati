@@ -114,13 +114,18 @@ describe('readRatingSnapshot', () => {
 		const snapshot = await readRatingSnapshot(getDb(), PROJECT_ID);
 
 		expect(snapshot.projectId).toBe(PROJECT_ID);
+		expect(snapshot.users.p9).toEqual(rating(1300, 0));
 		expect(snapshot.users.p10).toBeNull();
 		expect(Object.keys(snapshot.ledger).sort()).toEqual(['game-1', 'game-2']);
 		expect(Object.keys(snapshot.results).sort()).toEqual([
 			`seasons/${SEASON_ID}/games/game-1/tournament/result`,
 			`seasons/${SEASON_ID}/games/game-2/tournament/result`,
 		]);
-		expect(snapshot.counts).toEqual({ users: 10, rated: 9, ledger: 2, results: 2 });
+		expect(snapshot.games).toEqual({
+			[`seasons/${SEASON_ID}/games/game-1`]: { status: 'played', resultFinalisedAt: '2026-09-01T17:00:00.000Z' },
+			[`seasons/${SEASON_ID}/games/game-2`]: { status: 'played', resultFinalisedAt: '2026-09-08T17:00:00.000Z' },
+		});
+		expect(snapshot.counts).toEqual({ users: 10, rated: 9, ledger: 2, results: 2, games: 2 });
 	});
 
 	it('refuses a value JSON cannot carry, naming where it is', async () => {
@@ -138,7 +143,7 @@ describe('backup-ratings', () => {
 		const written = JSON.parse(readFileSync(file, 'utf8')) as RatingSnapshot;
 
 		expect(file).toMatch(/ratings-demo-frescati-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.json$/);
-		expect(written.counts).toEqual({ users: 10, rated: 9, ledger: 2, results: 2 });
+		expect(written.counts).toEqual({ users: 10, rated: 9, ledger: 2, results: 2, games: 2 });
 		expect(output()).toContain(file);
 		expect(output()).toContain('2 ledger entries');
 	});
@@ -171,13 +176,39 @@ describe('restore-ratings', () => {
 		expect(game?.status).toBe('played');
 	});
 
+	it('keeps a confirmed game an admin cancelled afterwards cancelled', async () => {
+		await seedLadder();
+		await getDb().doc(`seasons/${SEASON_ID}/games/game-1`).update({ status: 'cancelled' });
+		const file = await backUp();
+
+		await finalise.resetRatingsFromScratch();
+		expect((await readGame(SEASON_ID, 'game-1'))?.status).toBe('played');
+
+		await restoreRatings(context({ args: [file] }));
+
+		const game = await readGame(SEASON_ID, 'game-1');
+		expect(game?.status).toBe('cancelled');
+		expect(game?.resultFinalisedAt).toBe('2026-09-01T17:00:00.000Z');
+	});
+
+	it('takes the rating off a player who signed up after the backup', async () => {
+		await seedLadder();
+		const file = await backUp();
+
+		await writeUser('p11', { rating: rating(1050, 1) });
+
+		await restoreRatings(context({ args: [file] }));
+
+		expect((await readRatingSnapshot(getDb(), PROJECT_ID)).users.p11).toBeNull();
+	});
+
 	it('removes a ledger entry and a result the snapshot did not have', async () => {
 		await seedLadder();
 		const file = await backUp();
 
 		await ratedGame('game-3', '2026-09-15T17:00:00.000Z', { finalisedAt: '2026-09-15T19:00:00.000Z' });
 
-		await restoreRatings(context({ args: [file] }));
+		await restoreRatings(context({ args: [file], flags: ['--force'] }));
 
 		expect((await getDb().doc('ratingLedger/game-3').get()).exists).toBe(false);
 		expect((await getDb().doc(`seasons/${SEASON_ID}/games/game-3/tournament/result`).get()).exists).toBe(false);
@@ -192,9 +223,9 @@ describe('restore-ratings', () => {
 	it('refuses a game confirmed after the backup unless forced', async () => {
 		await seedLadder();
 		const file = await backUp();
-		const later = new Date(Date.now() + 60_000).toISOString();
 
-		await ratedGame('late', '2026-09-22T17:00:00.000Z', { finalisedAt: later });
+		// Earlier than the backup by the clock, which is not what decides it.
+		await ratedGame('late', '2026-09-22T17:00:00.000Z', { finalisedAt: '2026-09-22T19:00:00.000Z' });
 
 		await expect(restoreRatings(context({ args: [file] }))).rejects.toThrow(
 			`${SEASON_ID}/late, kicked off 2026-09-22`
@@ -204,6 +235,48 @@ describe('restore-ratings', () => {
 		await restoreRatings(context({ args: [file], flags: ['--force'] }));
 
 		expect((await getDb().doc('ratingLedger/late').get()).exists).toBe(false);
+	});
+
+	it('refuses a game confirmed again since the backup', async () => {
+		await seedLadder();
+		const file = await backUp();
+
+		await getDb().doc('ratingLedger/game-1').update({ finalisedAt: '2026-09-02T09:00:00.000Z' });
+
+		await expect(restoreRatings(context({ args: [file] }))).rejects.toThrow(
+			`${SEASON_ID}/game-1, kicked off 2026-09-01`
+		);
+	});
+
+	it('is not fooled by a server clock ahead of the one that took the backup', async () => {
+		await seedLadder();
+		await getDb().doc('ratingLedger/game-1').update({ finalisedAt: '2099-01-01T00:00:00.000Z' });
+		const file = await backUp();
+
+		await finalise.resetRatingsFromScratch();
+		await restoreRatings(context({ args: [file] }));
+
+		expect(output()).toContain('Done.');
+	});
+
+	it.each([
+		['a result', 'results', `seasons/${SEASON_ID}/games/game-1/tournament/teams`],
+		['a game', 'games', `seasons/${SEASON_ID}/games/game-1/matches/0`],
+		['a ledger entry for another game', 'ledger', 'game-9'],
+	])('refuses %s under a key that is not its path', async (_, collection, key) => {
+		await seedLadder();
+		const file = await backUp();
+		const snapshot = JSON.parse(readFileSync(file, 'utf8')) as RatingSnapshot;
+		const section = snapshot[collection as 'results'] as Record<string, unknown>;
+		const [first] = Object.keys(section);
+
+		section[key] = section[first];
+		delete section[first];
+		writeFileSync(file, JSON.stringify(snapshot));
+		await writeUser('p9', { rating: rating(1400, 0) });
+
+		await expect(restoreRatings(context({ args: [file] }))).rejects.toThrow(key);
+		expect((await readRatingSnapshot(getDb(), PROJECT_ID)).users.p9).toEqual(rating(1400, 0));
 	});
 
 	it('refuses a snapshot from another project', async () => {

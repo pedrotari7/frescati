@@ -13,17 +13,19 @@
  * back what an earlier rating produced, and re-rating would be a different
  * answer from the one being restored.
  *
- * Two things beyond the three collections, both on the game document, because
- * a result and the marker that says a game is confirmed have to agree. A reset
- * un-confirms a game whose scores were all cleared, so a restored result gets
- * its game marked confirmed again, or the hourly sweep would rate it a second
- * time. A result the restore deletes gets its game un-confirmed, the way a
- * replay clears one, so the sweep rates it afresh off the restored ladder.
+ * It also puts back `status` and `resultFinalisedAt` on every game the backup
+ * saved them for, because a result and the marker that says a game is
+ * confirmed have to agree. A reset un-confirms a game whose scores were all
+ * cleared, and writes `played` over a confirmed game an admin later cancelled;
+ * both come back as they were. A game the backup knew nothing of, whose result
+ * the restore deletes, is un-confirmed the way a replay clears one, so the
+ * hourly sweep rates it afresh off the restored ladder.
  *
- * Refuses a file from another project, and, without `--force`, a backup older
- * than a confirmation: a game confirmed after the backup was taken would be
- * undone, and the refusal names those games. `--force` undoes them; the sweep
- * then confirms them again off the restored ratings.
+ * Refuses a file from another project, and, without `--force`, a ledger that
+ * has moved on since the backup: an entry the backup does not have, or one
+ * confirmed again since. Restoring would undo those games, and the refusal
+ * names them. `--force` undoes them and the sweep confirms them again, which
+ * may set off again whatever else a confirmation sets off.
  *
  * Runs under the ladder lock, so no confirmation or replay lands halfway
  * through. Not atomic across batches: if it stops partway, run it again with
@@ -32,23 +34,51 @@
  * Usage:
  *   pnpm --filter backend restore-ratings ~/frescati-backups/ratings-<project>-<time>.json --dry-run
  *   pnpm --filter backend restore-ratings ~/frescati-backups/ratings-<project>-<time>.json
- *   pnpm --filter backend restore-ratings <file> --force    # undo games confirmed since
+ *   pnpm --filter backend restore-ratings <file> --force    # undo games confirmed since, which
+ *                                                           # the sweep then confirms again, side effects and all
  */
 
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { FieldValue } from 'firebase-admin/firestore';
 import type { DocumentReference, Firestore, WriteBatch } from 'firebase-admin/firestore';
-import type { Game, PlayerRating, RatingLedgerEntry } from '../../shared/types';
+import type { PlayerRating, RatingLedgerEntry } from '../../shared/types';
 import { counted } from '../../shared/format';
-import { chunksOf, commitInBatches } from '../src/lib/batch';
-import { countSnapshot, describeCounts, expandHome, readRatingDocs, sameCounts } from './lib/ratingSnapshot';
-import type { RatingSnapshot } from './lib/ratingSnapshot';
+import { commitInBatches } from '../src/lib/batch';
+import {
+	countSnapshot,
+	describeCounts,
+	expandHome,
+	gameOfResult,
+	readGameStates,
+	readRatingDocs,
+	sameCounts,
+} from './lib/ratingSnapshot';
+import type { GameState, RatingSnapshot } from './lib/ratingSnapshot';
 import { runScript, UsageError } from './lib/script';
 import type { ScriptContext } from './lib/script';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
 	typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const RESULT_PATH = /^seasons\/[^/]+\/games\/[^/]+\/tournament\/result$/;
+const GAME_PATH = /^seasons\/[^/]+\/games\/[^/]+$/;
+
+/**
+ * Every key is a path the restore writes to, so a key that is not the shape of
+ * one would put a document somewhere nothing reads it, or somewhere it does
+ * damage. Checked before anything is written.
+ */
+const checkKeys = (file: string, { ledger, results, games }: RatingSnapshot): void => {
+	const bad = (what: string, key: string) => new UsageError(`${file} has ${what} under ${JSON.stringify(key)}.`);
+
+	for (const key of Object.keys(results)) if (!RESULT_PATH.test(key)) throw bad('a result', key);
+	for (const key of Object.keys(games)) if (!GAME_PATH.test(key)) throw bad('a game', key);
+
+	for (const [key, entry] of Object.entries(ledger)) {
+		if (!isRecord(entry) || entry.gameId !== key) throw bad('a ledger entry for another game', key);
+	}
+};
 
 const readSnapshotFile = (file: string): RatingSnapshot => {
 	let parsed: unknown;
@@ -66,6 +96,7 @@ const readSnapshotFile = (file: string): RatingSnapshot => {
 		isRecord(parsed.users) &&
 		isRecord(parsed.ledger) &&
 		isRecord(parsed.results) &&
+		isRecord(parsed.games) &&
 		isRecord(parsed.counts);
 
 	if (!looksRight) throw new UsageError(`${file} is not a backup-ratings file.`);
@@ -76,39 +107,38 @@ const readSnapshotFile = (file: string): RatingSnapshot => {
 		throw new UsageError(`${file} does not hold what its own counts say. It has been cut short or edited.`);
 	}
 
+	checkKeys(file, snapshot);
+
 	return snapshot;
 };
 
 /** Everything a restore would change, worked out from the snapshot and what is there now. */
 interface Plan {
-	/** Live ledger entries confirmed after the backup, which the restore would undo. */
+	/** Live ledger entries the backup does not have as they are, which the restore would undo. */
 	late: RatingLedgerEntry[];
 	ratings: { ref: DocumentReference; rating: PlayerRating | null }[];
 	/** Users in the backup whose profile has since been deleted, left deleted. */
 	gone: number;
 	ledgerDeletes: DocumentReference[];
 	resultDeletes: DocumentReference[];
-	reconfirm: { ref: DocumentReference; finalisedAt: string }[];
+	/** Games whose confirmation state differs from the backup's, with what to put back. */
+	games: { ref: DocumentReference; state: GameState }[];
+	/** Games the backup knew nothing of, losing their result: un-confirmed so the sweep rates them again. */
 	unconfirm: DocumentReference[];
 }
 
-/** The game a result document belongs to: `seasons/s/games/g/tournament/result`. */
-const gameOf = (result: DocumentReference): DocumentReference => result.parent.parent as DocumentReference;
-
-const readGames = async (db: Firestore, refs: DocumentReference[]): Promise<Map<string, Game>> => {
-	const games = new Map<string, Game>();
-
-	for (const chunk of chunksOf(refs, 30)) {
-		if (chunk.length === 0) continue;
-		for (const doc of await db.getAll(...chunk)) if (doc.exists) games.set(doc.ref.path, doc.data() as Game);
-	}
-
-	return games;
-};
+/**
+ * A live entry the backup does not hold as it stands. Compared by identity
+ * rather than by clock: the backup's `takenAt` comes from whichever laptop ran
+ * it and `finalisedAt` from the server, and a replay, the reset included,
+ * carries `finalisedAt` through unchanged, so only a real confirmation trips it.
+ */
+const isLate = (snapshot: RatingSnapshot, entry: RatingLedgerEntry, id: string): boolean =>
+	!Object.prototype.hasOwnProperty.call(snapshot.ledger, id) || snapshot.ledger[id].finalisedAt !== entry.finalisedAt;
 
 const planRestore = async (db: Firestore, snapshot: RatingSnapshot): Promise<Plan> => {
 	const { users, ledger, results } = await readRatingDocs(db);
-	const live = new Set(users.map(doc => doc.id));
+	const present = new Set(users.map(doc => doc.id));
 	// Sets rather than `in`, which would also find `constructor` on any object.
 	const backedUp = {
 		users: new Set(Object.keys(snapshot.users)),
@@ -121,7 +151,7 @@ const planRestore = async (db: Firestore, snapshot: RatingSnapshot): Promise<Pla
 	// created since the backup had no rating then, so it has none now.
 	const ratings = [
 		...Object.entries(snapshot.users)
-			.filter(([uid]) => live.has(uid))
+			.filter(([uid]) => present.has(uid))
 			.map(([uid, rating]) => ({ ref: db.doc(`users/${uid}`), rating })),
 		...users
 			.filter(doc => !backedUp.users.has(doc.id) && doc.get('rating') !== undefined)
@@ -130,22 +160,27 @@ const planRestore = async (db: Firestore, snapshot: RatingSnapshot): Promise<Pla
 
 	const resultDeletes = results.filter(doc => !backedUp.results.has(doc.ref.path)).map(doc => doc.ref);
 
-	const restored = Object.entries(snapshot.results).map(([path, result]) => ({ ref: db.doc(path), result }));
-	const games = await readGames(db, [...restored.map(({ ref }) => gameOf(ref)), ...resultDeletes.map(gameOf)]);
+	const saved = Object.entries(snapshot.games);
+	const savedPaths = new Set(saved.map(([path]) => path));
+	const orphaned = resultDeletes.map(ref => gameOfResult(ref.path)).filter(path => !savedPaths.has(path));
+	const live = await readGameStates(db, [...saved.map(([path]) => path), ...orphaned]);
 
 	return {
-		late: ledger.map(doc => doc.data() as RatingLedgerEntry).filter(entry => entry.finalisedAt > snapshot.takenAt),
+		late: ledger
+			.filter(doc => isLate(snapshot, doc.data() as RatingLedgerEntry, doc.id))
+			.map(doc => doc.data() as RatingLedgerEntry),
 		ratings,
-		gone: Object.keys(snapshot.users).filter(uid => !live.has(uid)).length,
+		gone: Object.keys(snapshot.users).filter(uid => !present.has(uid)).length,
 		ledgerDeletes: ledger.filter(doc => !backedUp.ledger.has(doc.id)).map(doc => doc.ref),
 		resultDeletes,
-		reconfirm: restored
-			.filter(({ ref }) => {
-				const game = games.get(gameOf(ref).path);
-				return game !== undefined && !game.resultFinalisedAt;
+		// A game deleted since stays deleted, so only one that is still there.
+		games: saved
+			.filter(([path, state]) => {
+				const now = live.get(path);
+				return now && (now.status !== state.status || now.resultFinalisedAt !== state.resultFinalisedAt);
 			})
-			.map(({ ref, result }) => ({ ref: gameOf(ref), finalisedAt: result.finalisedAt })),
-		unconfirm: resultDeletes.map(gameOf).filter(ref => Boolean(games.get(ref.path)?.resultFinalisedAt)),
+			.map(([path, state]) => ({ ref: db.doc(path), state })),
+		unconfirm: orphaned.filter(path => Boolean(live.get(path)?.resultFinalisedAt)).map(path => db.doc(path)),
 	};
 };
 
@@ -155,7 +190,7 @@ const describeLate = (late: RatingLedgerEntry[]): string =>
 const refuseLateGames = (late: RatingLedgerEntry[], takenAt: string, force: boolean): void => {
 	if (late.length === 0) return;
 
-	const games = `${counted(late.length, 'game')} confirmed after this backup was taken at ${takenAt}:\n${describeLate(late)}`;
+	const games = `${counted(late.length, 'game')} confirmed since this backup was taken at ${takenAt}:\n${describeLate(late)}`;
 
 	const them = late.length === 1 ? 'it' : 'them';
 
@@ -175,7 +210,7 @@ const printPlan = (snapshot: RatingSnapshot, plan: Plan, dryRun: boolean): void 
 		`${counted(cleared, 'rating')} ${said('removed', 'to remove')}`,
 		`${counted(plan.ledgerDeletes.length, 'ledger entry', 'ledger entries')} ${said('deleted', 'to delete')}`,
 		`${counted(plan.resultDeletes.length, 'result')} ${said('deleted', 'to delete')}`,
-		`${counted(plan.reconfirm.length, 'game')} ${said('marked confirmed again', 'to mark confirmed again')}`,
+		`${counted(plan.games.length, 'game state')} ${said('put back', 'to put back')}`,
 		`${counted(plan.unconfirm.length, 'game')} ${said('marked unconfirmed', 'to mark unconfirmed')}`,
 	]) {
 		console.log(`  ${line}`);
@@ -203,10 +238,13 @@ const applyPlan = (db: Firestore, snapshot: RatingSnapshot, plan: Plan): Promise
 		),
 		...plan.ledgerDeletes.map(ref => (batch: WriteBatch) => batch.delete(ref)),
 		...plan.resultDeletes.map(ref => (batch: WriteBatch) => batch.delete(ref)),
-		...plan.reconfirm.map(
-			({ ref, finalisedAt }) =>
+		...plan.games.map(
+			({ ref, state }) =>
 				(batch: WriteBatch) =>
-					batch.update(ref, { resultFinalisedAt: finalisedAt, status: 'played' })
+					batch.update(ref, {
+						status: state.status ?? FieldValue.delete(),
+						resultFinalisedAt: state.resultFinalisedAt ?? FieldValue.delete(),
+					})
 		),
 		// What `clearGameRatings` does to a game it un-rates.
 		...plan.unconfirm.map(
