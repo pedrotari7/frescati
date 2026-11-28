@@ -182,7 +182,7 @@ describe('restore-ratings', () => {
 		const file = await backUp();
 
 		await finalise.resetRatingsFromScratch();
-		expect((await readGame(SEASON_ID, 'game-1'))?.status).toBe('played');
+		expect((await readGame(SEASON_ID, 'game-1'))?.status).toBe('cancelled');
 
 		await restoreRatings(context({ args: [file] }));
 
@@ -313,6 +313,16 @@ describe('restore-ratings', () => {
 		await expect(restoreRatings(context({ args: [file] }))).rejects.toThrow(
 			'The ladder is busy, try again in a minute.'
 		);
+	});
+
+	it('refuses a flag it does not know, naming it', async () => {
+		await seedLadder();
+		const file = await backUp();
+
+		const run = restoreRatings(context({ args: [file], flags: ['--forse'] }));
+
+		await expect(run).rejects.toBeInstanceOf(UsageError);
+		await expect(run).rejects.toThrow('--forse');
 	});
 
 	it('wants the file to restore from', async () => {

@@ -201,6 +201,18 @@ describe('replay-ratings', () => {
 			);
 		});
 
+		// A typo here used to run a plain replay, which keeps every rating the reset was meant to clear.
+		it('refuses a flag it does not know, naming it, and writes nothing', async () => {
+			await ratedGame('game-1', '2026-09-01T17:00:00.000Z', USED_TO_PAY);
+			const before = await readRatingLedger('game-1');
+
+			const run = replayRatings(context({ flags: ['--fromscratch'] }));
+
+			await expect(run).rejects.toBeInstanceOf(UsageError);
+			await expect(run).rejects.toThrow('--fromscratch');
+			expect(await readRatingLedger('game-1')).toEqual(before);
+		});
+
 		it('writes nothing on a dry run', async () => {
 			await ratedGame('game-1', '2026-09-01T17:00:00.000Z', USED_TO_PAY);
 			await upcomingGame('game-2');

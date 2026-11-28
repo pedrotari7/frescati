@@ -41,6 +41,23 @@ export interface ScriptContext {
 export class UsageError extends Error {}
 
 /**
+ * Refuse any flag a script does not take, naming it.
+ *
+ * Without this a typo is simply not seen: `--fromscratch` would run a plain
+ * replay and `--forse` a restore that refuses to force, each doing something
+ * other than what was asked without a word. `--dry-run` is never in `flags`,
+ * so it needs no listing.
+ */
+export const rejectUnknownFlags = (flags: ReadonlySet<string> | undefined, known: readonly string[]): void => {
+	const unknown = [...(flags ?? [])].filter(flag => !known.includes(flag));
+
+	if (unknown.length > 0) {
+		const takes = known.length > 0 ? `Takes ${[...known, '--dry-run'].join(', ')}.` : 'Takes --dry-run only.';
+		throw new UsageError(`Unknown flag ${unknown.join(', ')}. ${takes}`);
+	}
+};
+
+/**
  * Application-default credentials from `gcloud` carry no project, unlike a
  * service account key, so read it from the same place the CLI does.
  */

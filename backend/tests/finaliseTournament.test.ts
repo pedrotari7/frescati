@@ -525,6 +525,35 @@ describe('resetRatingsFromScratch', () => {
 		expect(await readLadder()).toEqual(control);
 	});
 
+	// A replay that wrote `played` over it would have a restore write `cancelled`
+	// back, and `onGameWrite` would tell everybody who answered it was cancelled.
+	it('leaves a confirmed game an admin cancelled afterwards cancelled', async () => {
+		await writeTwoGames();
+		await confirmTwoGames();
+		await getDb().doc(`seasons/${SEASON_ID}/games/game-1`).update({ status: 'cancelled' });
+		const confirmedAt = (await readGame(SEASON_ID, 'game-1'))?.resultFinalisedAt;
+
+		expect(await finalise.resetRatingsFromScratch()).toBe(2);
+
+		const game = await readGame(SEASON_ID, 'game-1');
+		expect(game?.status).toBe('cancelled');
+		expect(game?.resultFinalisedAt).toBe(confirmedAt);
+	});
+
+	it('leaves a cancelled game cancelled when a replay finds its scores all cleared', async () => {
+		await writeTwoGames();
+		await confirmTwoGames();
+		await getDb().doc(`seasons/${SEASON_ID}/games/game-1`).update({ status: 'cancelled' });
+		await getDb().doc(`seasons/${SEASON_ID}/games/game-1/matches/0`).delete();
+
+		await finalise.requestRatingReplay(0);
+
+		const game = await readGame(SEASON_ID, 'game-1');
+		expect(game?.status).toBe('cancelled');
+		expect(game).not.toHaveProperty('resultFinalisedAt');
+		expect(await readRatingLedger('game-1')).toBeUndefined();
+	});
+
 	it('refuses a scratch replay from anywhere but the start', async () => {
 		await expect(finalise.replayRatingsFrom(5, { fromScratch: true })).rejects.toThrow();
 	});
