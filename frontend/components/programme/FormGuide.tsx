@@ -20,9 +20,7 @@ const styles = stylex.create({
 	},
 	results: { display: 'flex', gap: 4, flexShrink: 0 },
 	chip: {
-		minWidth: 22,
-		paddingInline: 3,
-		boxSizing: 'border-box',
+		width: 30,
 		height: 22,
 		borderRadius: 6,
 		display: 'inline-flex',
@@ -41,18 +39,22 @@ const styles = stylex.create({
 });
 
 /**
- * One game as a chip. A loss of two teams is just a loss, but out of three or
- * four, second and last are different evenings, so those show the place.
+ * One game as a chip. Last is an L however many teams played. Out of three or
+ * four, a finish between first and last shows the place, because second of
+ * four is a different evening from bottom.
  */
 const chipFor = ({ result, place, teams }: FormMark) => {
 	if (result === 'W') return { text: 'W', label: 'won', style: styles.W };
 	if (result === 'D') return { text: 'D', label: 'drew', style: styles.D };
-	if (teams <= 2) return { text: 'L', label: 'lost', style: styles.L };
+	if (place >= teams) return { text: 'L', label: 'lost', style: styles.L };
 
 	const text = placeLabel(place - 1);
-	const colour = place === 2 ? styles.second : place === 3 ? styles.third : styles.L;
 
-	return { text, label: `came ${text} of ${teams}`, style: [styles.place, colour] };
+	return {
+		text,
+		label: `came ${text} of ${teams}`,
+		style: [styles.place, place === 2 ? styles.second : styles.third],
+	};
 };
 
 /** Everybody's last five, oldest first, the way a printed programme lists form. */
