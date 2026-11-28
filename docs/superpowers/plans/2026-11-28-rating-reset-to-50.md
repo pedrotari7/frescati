@@ -209,7 +209,7 @@ Not code. Do it on a day with no game, in one sitting, from merge to check.
 - [ ] **8. Preview.** `time pnpm --filter backend preview-rating-reset`. Review it before going further:
     - If it takes more than about 2 minutes, stop. The reset does more work than the preview and holds a 6-minute lease, so lengthen `LEASE_MS` in `backend/src/lib/ladderLock.ts` and ship that first.
     - Any row whose name is a raw uid rather than a person's name needs looking into first. That uid has no profile, and the reset would create a stub one, which fires a "new player" push to admins.
-    - Read the "Games the reset will un-confirm" list. Each game there loses its result and ledger entry, and the hourly sweep will rate it afresh if it has scores. Expect it to be empty.
+    - Read the "Games the reset will un-confirm" list. Each game there loses its result and ledger entry, and the hourly sweep will rate it afresh if it has scores. A game can be there for a real reason: an admin cleared its scores on purpose, or the season's slot length changed after it was confirmed, so its stored matches no longer line up with the fixtures. Stop and work out why each listed game is there before going on.
     - Read "Ratings the ledger cannot account for". The reset deletes each one.
 - [ ] **9. Dry run.** `pnpm --filter backend replay-ratings --from-scratch --dry-run`. Its "N rated games to replay" must equal the ledger count the backup printed in step 7. Stop if it does not.
 - [ ] **10. Reset.** `pnpm --filter backend replay-ratings --from-scratch`. It ends with "Done. N games re-rated from 50." and a count of upcoming lineups re-picked.
