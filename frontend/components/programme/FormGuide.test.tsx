@@ -32,7 +32,7 @@ describe('FormGuide', () => {
 		expect(within(row).getByLabelText('lost')).toHaveTextContent('L');
 	});
 
-	it('gives the place instead of a loss when more than two teams played', () => {
+	it('gives the place for a middle finish and an L for last, whatever the number of teams', () => {
 		render(
 			<FormGuide
 				form={[
@@ -41,6 +41,7 @@ describe('FormGuide', () => {
 						results: [
 							{ result: 'L', place: 2, teams: 3 },
 							{ result: 'L', place: 3, teams: 3 },
+							{ result: 'L', place: 3, teams: 4 },
 							{ result: 'L', place: 4, teams: 4 },
 						],
 					},
@@ -51,9 +52,9 @@ describe('FormGuide', () => {
 
 		const row = screen.getByRole('listitem', { name: 'Ana' });
 		expect(within(row).getByLabelText('came 2nd of 3')).toHaveTextContent('2nd');
-		expect(within(row).getByLabelText('came 3rd of 3')).toHaveTextContent('3rd');
-		expect(within(row).getByLabelText('came 4th of 4')).toHaveTextContent('4th');
-		expect(within(row).queryByLabelText('lost')).not.toBeInTheDocument();
+		expect(within(row).getByLabelText('came 3rd of 4')).toHaveTextContent('3rd');
+		expect(within(row).getAllByLabelText('lost')).toHaveLength(2);
+		expect(within(row).queryByText('4th')).not.toBeInTheDocument();
 	});
 
 	it('says debut for somebody who has never played', () => {
