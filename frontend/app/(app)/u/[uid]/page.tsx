@@ -162,8 +162,7 @@ const styles = stylex.create({
  *
  * Global rather than nested under a season, because the thing it is mostly
  * about is: a rating is career-long and carried between seasons, and half the
- * point of the screen is seeing a run that spans them. `/admin/ratings` sits
- * outside a season for the same reason.
+ * point of the screen is seeing a run that spans them.
  *
  * Everything below the name is aggregated from the rating ledger. See
  * `shared/player.ts`. Nothing new is stored, and nothing here can disagree with
@@ -204,21 +203,16 @@ const ladderNote = (ladder: LadderRow[], uid: string): string => {
 };
 
 /**
- * Why there is nothing to show, which is not the same sentence for everybody.
- *
- * Somebody an admin has given a starting rating has a number on the card above
- * and no games behind it, and leaving that unexplained reads as a bug.
+ * Why there is nothing to show.
  */
 const noGamesNote = (player: AppUser): string =>
-	player.rating
-		? 'An admin has set a starting rating, but nothing counts until a confirmed game.'
-		: `${player.displayName} hasn't played a confirmed game, so there is nothing to work a record out from.`;
+	`${player.displayName} hasn't played a confirmed game, so there is nothing to work a record out from.`;
 
 /**
  * The name, the rating, and the two or three things worth a pill beside them.
  *
  * Drawn whether or not there is a career under it: somebody with no games still
- * has a name, a face, and possibly a starting rating an admin has set.
+ * still has a name and a face.
  */
 const IdentityCard = ({
 	player,

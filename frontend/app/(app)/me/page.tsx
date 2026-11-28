@@ -352,13 +352,6 @@ const AdminLinks = ({ show }: { show: boolean }) => {
 			/>
 
 			<LinkCard
-				title='Starting ratings'
-				blurb='Tell the balancer what a new player is worth before they have played, instead of starting everybody on the group average.'
-				label='Set starting ratings'
-				href='/admin/ratings'
-			/>
-
-			<LinkCard
 				title='Who gets notified'
 				blurb="Every account's notification settings, the devices they have registered, and who never added the app to their home screen."
 				label='Notification status'

@@ -88,10 +88,9 @@ export const enqueueTeamRebuild = async (task: TeamRebuildTask): Promise<void> =
 };
 
 /**
- * The transaction half of `invalidateTeams`: bump the game's generation and say
- * what it became, or `null` when the game has gone. Split out because a script
- * has no task queue to hand the rebuild to and runs it in-process instead, but
- * still needs the same race-free bump.
+ * Bump a game's generation and say what it became, or `null` when the game has
+ * gone. The race-free bump a script needs: it has no task queue to hand the
+ * rebuild to and runs it in-process instead.
  */
 export const bumpTeamsGeneration = async (seasonId: string, gameId: string): Promise<number | null> => {
 	const gameRef = db.doc(`seasons/${seasonId}/games/${gameId}`);
@@ -106,30 +105,4 @@ export const bumpTeamsGeneration = async (seasonId: string, gameId: string): Pro
 
 		return next;
 	});
-};
-
-/**
- * Mark a game's lineup stale and queue the rebuild, without touching its
- * counters.
- *
- * Everything else that invalidates a lineup goes through `recountGame`, which
- * bumps the generation in the same transaction as the counts, because
- * everything else that invalidates a lineup moves the playing pool, and the
- * counters describe the pool. A rating change moves neither the pool nor the
- * counters, only what the optimizer thinks the pool is worth, so it needs the
- * marker bumped on its own.
- *
- * Transactional for the same reason the recount is: two of these racing would
- * otherwise settle on the same generation, and the second rebuild would drop
- * itself as superseded by a task that had already run.
- *
- * Silent on a game that has gone. The caller found it a moment ago through a
- * response that outlived it, and a cascade delete is on its way to that too.
- */
-export const invalidateTeams = async (seasonId: string, gameId: string): Promise<void> => {
-	const generation = await bumpTeamsGeneration(seasonId, gameId);
-
-	if (generation === null) return;
-
-	await enqueueTeamRebuild({ seasonId, gameId, generation });
 };

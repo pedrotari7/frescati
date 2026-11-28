@@ -129,7 +129,7 @@ describe("the collection-group read of one player's answers", () => {
 	/**
 	 * `useMyResponses` opens one collection-group listener for every answer the
 	 * signed-in user has given, rather than a document listener per row of the
-	 * games list. `onSeasonWrite` and `setStartingRating` read the same way.
+	 * games list. `onSeasonWrite` reads the same way.
 	 *
 	 * Collection-group scope is the part that has to be declared: it is not what
 	 * an automatic single-field index gives you, and without it all three fail

@@ -21,7 +21,6 @@ export { sendSignupReminders } from './sendSignupReminders';
 export { auditGameCounts } from './auditCounts';
 export { onBudgetAlert } from './onBudgetAlert';
 export { setAppAdmin } from './setAppAdmin';
-export { setStartingRating } from './setStartingRating';
 export { setPlayerTeam, setTeamLetter } from './editLineup';
 export { sendTestPush } from './sendTestPush';
 export { sendTestEmail } from './sendTestEmail';

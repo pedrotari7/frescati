@@ -3,12 +3,13 @@
  * before the field existed, from the result document the game was rated into.
  *
  * `before: null` records that a player carried no rating in, which is what makes
- * a rewind exact, but the game did not rate them off nothing. It seeded them at
- * the live average of the season's rated members and moved them from there, and
- * that number went unrecorded. So every screen aggregating the ledger had to
- * score a first appearance as no movement at all, and a newcomer sat on 0 in the
- * season table while the ten people they played with showed the same result as
- * ±4, the two screens describing one evening differently.
+ * a rewind exact, but the game did not rate them off nothing. Before the reset
+ * to 50 it seeded them at the live average of the season's rated members and
+ * moved them from there, and that number went unrecorded. So every screen
+ * aggregating the ledger had to score a first appearance as no movement at all,
+ * and a newcomer sat on 0 in the season table while the ten people they played
+ * with showed the same result as ±4, the two screens describing one evening
+ * differently.
  *
  * The result document is safe to read back for the same reason the team sheet
  * is: **it is what the game was rated into.** `TournamentResult.changes` holds
