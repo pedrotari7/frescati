@@ -2,7 +2,7 @@ import { logger } from 'firebase-functions';
 import type { BalanceSettings, Game, Season, TournamentTeams } from '../../../shared/types';
 import { DEFAULT_BALANCE_SETTINGS } from '../../../shared/types';
 import { isConfirmed } from '../../../shared/game';
-import { getElo, getSeedElo } from '../../../shared/rating';
+import { getElo } from '../../../shared/rating';
 import { getSeed, pickTeams } from '../../../shared/optimizer';
 import type { OptimizerPlayer } from '../../../shared/optimizer';
 import { getSquadSizes, getTeamCount } from '../../../shared/tournament';
@@ -160,21 +160,11 @@ export const runTeamRebuild = async ({ seasonId, gameId, generation, force }: Te
 
 	const settings = resolveSettings(season, game);
 
-	// Everyone whose rating matters here: the pool being picked, plus the season
-	// roster. The roster is needed even for members sitting this one out, because
-	// the seed for an unrated player is the average of the *season*, not of the
-	// eleven people who happened to say yes.
-	const users = await getProfiles([...new Set([...season.memberUids, ...pool.map(response => response.uid)])]);
-
-	const seedElo = getSeedElo(
-		season.memberUids
-			.map(uid => users.get(uid)?.rating?.elo)
-			.filter((elo): elo is number => typeof elo === 'number')
-	);
+	const users = await getProfiles(pool.map(response => response.uid));
 
 	const players: OptimizerPlayer[] = pool.map(response => ({
 		uid: response.uid,
-		elo: getElo(users.get(response.uid)?.rating, seedElo),
+		elo: getElo(users.get(response.uid)?.rating),
 	}));
 
 	const teams = pickTeams({

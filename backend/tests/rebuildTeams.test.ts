@@ -2,7 +2,7 @@ import { runTeamRebuild } from '../src/lib/rebuild';
 import { rebuildTeams } from '../src/rebuildTeams';
 import { getSeed, pickTeams } from '../../shared/optimizer';
 import { getSquadSizes, getTeamCount } from '../../shared/tournament';
-import { getElo, getSeedElo } from '../../shared/rating';
+import { BASE_ELO, getElo } from '../../shared/rating';
 import {
 	clearAuth,
 	clearFirestore,
@@ -38,14 +38,14 @@ describe('runTeamRebuild', () => {
 		expect(lineup?.generation).toBe(1);
 		expect(lineup?.teams).toHaveLength(2);
 		expect(lineup?.teams.flatMap(team => team.uids).sort()).toEqual([...players].sort());
-		for (const uid of players) expect(lineup?.elos[uid]).toBe(getSeedElo([]));
+		for (const uid of players) expect(lineup?.elos[uid]).toBe(BASE_ELO);
 
 		// `pickTeams` is pure and seeded, so the exact split this pool produces is
 		// predictable. Worth pinning down once so a change to the optimizer's
 		// wiring here doesn't go unnoticed.
 		const seed = getSeed(GAME_ID, 0);
 		const expected = pickTeams({
-			players: players.map(uid => ({ uid, elo: getElo(undefined, getSeedElo([])) })),
+			players: players.map(uid => ({ uid, elo: getElo(undefined) })),
 			squadSizes: getSquadSizes(8, getTeamCount(8)),
 			seed,
 			settings: { randomness: 0.3, repeatPenalty: 0.4, repeatLookback: 4, matchMinutes: 5 },
@@ -194,7 +194,7 @@ describe('runTeamRebuild', () => {
 		await runTeamRebuild({ seasonId: SEASON_ID, gameId: GAME_ID, generation: 1 });
 
 		const expected = pickTeams({
-			players: players.map(uid => ({ uid, elo: getElo(undefined, getSeedElo([])) })),
+			players: players.map(uid => ({ uid, elo: getElo(undefined) })),
 			squadSizes: getSquadSizes(8, getTeamCount(8)),
 			seed: getSeed(GAME_ID, 0),
 			settings: { randomness: 0.3, repeatPenalty: 0.4, repeatLookback: 4, matchMinutes: 5 },

@@ -13,9 +13,9 @@ import type { RatingInput } from '../../../shared/rating';
 import {
 	applyMotmBonus,
 	applyRatingChange,
+	BASE_ELO,
 	getLedgerBreakdown,
 	getRatingChanges,
-	getSeedElo,
 } from '../../../shared/rating';
 import { getPositions, getStandings } from '../../../shared/standings';
 import { selectPlayedMatches } from '../../../shared/tournament';
@@ -108,15 +108,7 @@ export const computeGameRatings = async (
 
 	const standings = getStandings(lineup.teams.length, matches);
 	const uids = lineup.teams.flatMap(team => team.uids);
-	const profiles = await getProfiles([...new Set([...season.memberUids, ...uids])]);
-
-	// Seeded from the season's rated members, not from this game's turnout. A
-	// newcomer's starting point shouldn't depend on who else happened to show.
-	const seedElo = getSeedElo(
-		season.memberUids
-			.map(uid => profiles.get(uid)?.rating?.elo)
-			.filter((elo): elo is number => typeof elo === 'number')
-	);
+	const profiles = await getProfiles([...new Set(uids)]);
 
 	const players: RatingInput[] = lineup.teams.flatMap(team =>
 		team.uids.map(uid => ({ uid, rating: profiles.get(uid)?.rating, team: team.index }))
@@ -129,7 +121,7 @@ export const computeGameRatings = async (
 	// evening, added together into the one movement a player sees. A game
 	// confirmed while its vote is still open simply skips the second, and picks
 	// it up when the count closes and asks for a replay.
-	const changes = applyMotmBonus(getRatingChanges(players, matches, positions, seedElo), motm);
+	const changes = applyMotmBonus(getRatingChanges(players, matches, positions), motm);
 
 	const before = Object.fromEntries(changes.map(change => [change.uid, profiles.get(change.uid)?.rating ?? null]));
 
@@ -141,7 +133,7 @@ export const computeGameRatings = async (
 		// Only when somebody actually arrived unrated. Recording it on every game
 		// would store a number the game never used, and one that looks like an
 		// answer to a question nobody asked of it.
-		seedElo: Object.values(before).some(rating => rating === null) ? seedElo : null,
+		seedElo: Object.values(before).some(rating => rating === null) ? BASE_ELO : null,
 		after: Object.fromEntries(
 			changes.map(change => [change.uid, applyRatingChange(profiles.get(change.uid)?.rating, change, at)])
 		),

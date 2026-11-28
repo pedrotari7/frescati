@@ -50,9 +50,10 @@ import { getFixtures, getSquadSizes, getTeamCount } from '../../../shared/tourna
 import {
 	applyMotmBonus,
 	applyRatingChange,
+	BASE_ELO,
+	getElo,
 	getLedgerBreakdown,
 	getRatingChanges,
-	getSeedElo,
 } from '../../../shared/rating';
 import type { RatingInput } from '../../../shared/rating';
 import { MOTM_VOTING_HOURS, tallyMotmVotes } from '../../../shared/motm';
@@ -831,7 +832,7 @@ const buildLineup = (
 	planned: PlannedGame,
 	ratings: Map<string, PlayerRating>,
 	history: string[][][]
-): { lineup: TournamentTeams; pool: GameResponse[]; teamCount: number; seedElo: number } | null => {
+): { lineup: TournamentTeams; pool: GameResponse[]; teamCount: number } | null => {
 	const { game, season } = planned;
 	const pool = planned.responses.filter(response => response.status === 'in' && isConfirmed(response));
 	const teamCount = getTeamCount(pool.length);
@@ -839,13 +840,9 @@ const buildLineup = (
 	if (teamCount === 0) return null;
 
 	const settings = resolveSettings(season, game);
-	const seedElo = getSeedElo(
-		season.memberUids.map(uid => ratings.get(uid)?.elo).filter((elo): elo is number => typeof elo === 'number')
-	);
-
 	const players: OptimizerPlayer[] = pool.map(response => ({
 		uid: response.uid,
-		elo: ratings.get(response.uid)?.elo ?? seedElo,
+		elo: getElo(ratings.get(response.uid)),
 	}));
 
 	const seed = getSeed(game.id, game.reshuffleCount ?? 0);
@@ -871,7 +868,6 @@ const buildLineup = (
 		},
 		pool,
 		teamCount,
-		seedElo,
 	};
 };
 
@@ -916,13 +912,11 @@ const confirmGame = (
 	{
 		matches,
 		teamCount,
-		seedElo,
 		ratings,
 		rng,
 	}: {
 		matches: TournamentMatch[];
 		teamCount: number;
-		seedElo: number;
 		ratings: Map<string, PlayerRating>;
 		rng: () => number;
 	}
@@ -950,7 +944,7 @@ const confirmGame = (
 	const counted = (pin.motm ?? 'decided') === 'decided';
 	const tally = tallyMotmVotes(motmVotes);
 
-	const changes = applyMotmBonus(getRatingChanges(inputs, matches, positions, seedElo), counted ? tally.winners : []);
+	const changes = applyMotmBonus(getRatingChanges(inputs, matches, positions), counted ? tally.winners : []);
 
 	const before = Object.fromEntries(changes.map(change => [change.uid, ratings.get(change.uid) ?? null]));
 	const after = Object.fromEntries(
@@ -1002,7 +996,7 @@ const confirmGame = (
 			// Only where somebody arrived unrated, exactly as `commitGameRatings`
 			// decides it. A seeded first appearance has to move a season table by
 			// the same amount the real thing would.
-			...(Object.values(before).some(rating => rating === null) ? { seedElo } : {}),
+			...(Object.values(before).some(rating => rating === null) ? { seedElo: BASE_ELO } : {}),
 			// Left off entirely while the vote is open, the same way
 			// `commitGameRatings` leaves it off. "Nobody won it" and "it hasn't
 			// been counted" must not look the same on a career screen.
@@ -1038,7 +1032,7 @@ const playGame = (
 
 	if (!built) return null;
 
-	const { lineup, pool, teamCount, seedElo } = built;
+	const { lineup, pool, teamCount } = built;
 	const outcome = pin.outcome ?? (offset < 0 && planned.plan.history === 'played' ? 'confirmed' : 'unplayed');
 
 	if (outcome === 'unplayed') return { teams: lineup, matches: [], motmVotes: [] };
@@ -1051,7 +1045,7 @@ const playGame = (
 
 	if (outcome === 'scored') return { teams: lineup, matches, motmVotes: [] };
 
-	return confirmGame(planned, lineup, { matches, teamCount, seedElo, ratings, rng });
+	return confirmGame(planned, lineup, { matches, teamCount, ratings, rng });
 };
 
 /* ------------------------------------------------------------------ output */

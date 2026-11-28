@@ -141,7 +141,7 @@ describe('finaliseTournament', () => {
 	// It cannot also say what the game rated them off, so the seed is recorded
 	// beside it, without which a first appearance reads as no movement at all
 	// on every screen aggregating this collection.
-	it('records what the unrated were seeded at', async () => {
+	it("rates an unrated player at 50 however the season's members are rated", async () => {
 		await setUpGame();
 		await writeUser('p1', { rating: { elo: 1100, games: 3, updatedAt: hoursFromNow(-48) } });
 		await writeGameMatches([[2, 1]]);
@@ -150,8 +150,8 @@ describe('finaliseTournament', () => {
 
 		const ledger = await readRatingLedger(GAME_ID);
 
-		// The live average of the season's rated members, which is p1 alone.
-		expect(ledger?.seedElo).toBe(1100);
+		// p1 is rated 1100, and it makes no difference to p2.
+		expect(ledger?.seedElo).toBe(1000);
 		expect(ledger?.before.p2).toBeNull();
 	});
 
