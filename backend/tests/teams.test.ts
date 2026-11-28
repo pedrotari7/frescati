@@ -3,9 +3,10 @@ vi.mock('../src/lib/rebuild', () => ({ runTeamRebuild: vi.fn().mockResolvedValue
 import { logger } from 'firebase-functions';
 import { getFunctions } from 'firebase-admin/functions';
 import { runTeamRebuild } from '../src/lib/rebuild';
-import { enqueueTeamRebuild, TEAM_REBUILD_QUEUE } from '../src/lib/teams';
+import { bumpTeamsGeneration, enqueueTeamRebuild, TEAM_REBUILD_QUEUE } from '../src/lib/teams';
 import * as sentry from '../src/lib/sentry';
 import { REGION } from '../src/lib/firebase';
+import { clearFirestore, getDb, writeGame, writeSeason } from './helpers';
 import type { Mock, MockedFunction } from 'vitest';
 
 /**
@@ -194,5 +195,38 @@ describe('queueing a rebuild as deployed', () => {
 		await expect(enqueueTeamRebuild(task)).resolves.toBeUndefined();
 
 		expect(report).toHaveBeenCalledWith('Could not queue a team rebuild', { ...task }, refused);
+	});
+});
+
+describe('bumpTeamsGeneration', () => {
+	beforeEach(async () => {
+		await clearFirestore();
+	});
+
+	const generationOf = async (): Promise<number | undefined> => {
+		const snapshot = await getDb().doc(`seasons/${SEASON_ID}/games/${GAME_ID}`).get();
+
+		return (snapshot.data() as { teamsGeneration?: number } | undefined)?.teamsGeneration;
+	};
+
+	it('bumps the stored generation and returns the new one', async () => {
+		await writeSeason(SEASON_ID);
+		await writeGame(SEASON_ID, GAME_ID, { teamsGeneration: 7 });
+
+		expect(await bumpTeamsGeneration(SEASON_ID, GAME_ID)).toBe(8);
+		expect(await generationOf()).toBe(8);
+	});
+
+	it('starts a game that has never had a lineup at generation 1', async () => {
+		await writeSeason(SEASON_ID);
+		await writeGame(SEASON_ID, GAME_ID);
+
+		expect(await bumpTeamsGeneration(SEASON_ID, GAME_ID)).toBe(1);
+		expect(await generationOf()).toBe(1);
+	});
+
+	it('returns null and writes nothing for a game that has gone', async () => {
+		expect(await bumpTeamsGeneration(SEASON_ID, 'ghost-game')).toBeNull();
+		expect(await generationOf()).toBeUndefined();
 	});
 });

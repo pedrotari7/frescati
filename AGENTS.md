@@ -75,7 +75,7 @@ ratingLedger/{gameId}                        one entry per rated game (function-
 Each of these is deep and specific to one part of the app, deliberately kept out of this file. Read the one that covers whatever the task touches; don't load them all by default.
 
 - `docs/teams.md` — how squads are built and resized (`MAX_SIDE`, `pickTeams`), and the two hand edits an admin has (`setPlayerTeam`, `setTeamLetter`, reshuffling).
-- `docs/ratings.md` — the Elo formula (`shared/rating.ts`), what a replay is and when one is needed, starting ratings, and what the ledger stores per entry.
+- `docs/ratings.md` — the Elo formula (`shared/rating.ts`), what a replay is and when one is needed, why everybody starts at 50, and what the ledger stores per entry.
 - `docs/scoring-and-motm.md` — entering a scoreline, confirming a result and what that locks, the man-of-the-match vote.
 - `docs/no-show.md` — the `absent` flag: what it means, who can set it, where it shows.
 - `docs/answering-for-somebody.md` — a season admin recording somebody else's answer: when it is offered and when the no-show mark takes over, why the player is the one person nobody tells.
