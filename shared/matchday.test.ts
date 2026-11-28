@@ -1,3 +1,4 @@
+import type { FormLine } from './matchday';
 import { getForm, getRivalry, getStorylines, getTeamOdds, isGameDay } from './matchday';
 import { fromDisplayRating, getWinProbability } from './rating';
 import type { PlayerRating, RatingLedgerEntry, TournamentTeams } from './types';
@@ -160,20 +161,73 @@ describe('getTeamOdds', () => {
 });
 
 describe('getForm', () => {
+	const letters = (line: FormLine) => line.results.map(mark => mark.result);
+
+	/** One game of three teams, ana's finishing `place`, 1-indexed. */
+	const ofThree = (uid: string, gameId: string, place: number) => {
+		const order = ['x', 'y'];
+		order.splice(place - 1, 0, uid);
+
+		return entry({
+			gameId,
+			kickoffMillis: 0,
+			teams: Object.fromEntries(order.map((player, team) => [player, team])),
+			positions: Object.fromEntries(order.map((player, position) => [player, position])),
+		});
+	};
+
+	it('keeps the place and how many teams there were, for a game of more than two', () => {
+		expect(getForm([ofThree('ana', 'g', 2)], ['ana'])[0].results).toEqual([{ result: 'L', place: 2, teams: 3 }]);
+	});
+
+	it('counts a two-team loss as second of two', () => {
+		expect(getForm(series('ana', ['loss']), ['ana'])[0].results).toEqual([{ result: 'L', place: 2, teams: 2 }]);
+	});
+
+	it('puts second ahead of third when the points are level', () => {
+		const entries = [ofThree('joao', 'g1', 3), ofThree('ana', 'g2', 2)];
+
+		expect(getForm(entries, ['joao', 'ana']).map(line => line.uid)).toEqual(['ana', 'joao']);
+	});
+
 	it('reads the last five results oldest first', () => {
 		const entries = series('ana', ['loss', 'win', 'win', 'draw', 'loss', 'win']);
 
-		expect(getForm(entries, ['ana'])).toEqual([{ uid: 'ana', results: ['W', 'W', 'D', 'L', 'W'] }]);
+		expect(getForm(entries, ['ana']).map(letters)).toEqual([['W', 'W', 'D', 'L', 'W']]);
 	});
 
 	it('reads a first place with no teams map as a win', () => {
 		const entries = [entry({ gameId: 'old', kickoffMillis: 0, positions: { ana: 0, other: 0 } })];
 
-		expect(getForm(entries, ['ana'])[0].results).toEqual(['W']);
+		expect(letters(getForm(entries, ['ana'])[0])).toEqual(['W']);
 	});
 
 	it('gives a player with no games an empty line', () => {
 		expect(getForm([], ['rui'])).toEqual([{ uid: 'rui', results: [] }]);
+	});
+
+	const order = (form: { uid: string }[]) => form.map(line => line.uid);
+
+	it('puts the most points over the last five first, a win three and a draw one', () => {
+		const entries = [
+			...series('ana', ['loss', 'loss', 'win']),
+			...series('joao', ['win', 'win', 'draw']),
+			...series('rui', ['draw', 'draw', 'draw', 'draw']),
+		];
+
+		expect(order(getForm(entries, ['ana', 'joao', 'rui']))).toEqual(['joao', 'rui', 'ana']);
+	});
+
+	it('breaks a tie on points with the better latest result', () => {
+		const entries = [...series('ana', ['win', 'loss']), ...series('joao', ['loss', 'win'])];
+
+		expect(order(getForm(entries, ['ana', 'joao']))).toEqual(['joao', 'ana']);
+	});
+
+	it('keeps the order it was given for a full tie, and puts a debut last', () => {
+		const entries = [...series('ana', ['loss']), ...series('joao', ['loss'])];
+
+		expect(order(getForm(entries, ['rui', 'joao', 'ana']))).toEqual(['joao', 'ana', 'rui']);
 	});
 });
 

@@ -1,5 +1,6 @@
 import * as stylex from '@stylexjs/stylex';
-import type { FormLine, FormResult } from '@shared/matchday';
+import { placeLabel } from '@shared/format';
+import type { FormLine, FormMark } from '@shared/matchday';
 import { colors, tint } from '../../app/tokens.stylex';
 import type { PersonRow } from '../../lib/people';
 import Avatar from '../Avatar';
@@ -19,7 +20,9 @@ const styles = stylex.create({
 	},
 	results: { display: 'flex', gap: 4, flexShrink: 0 },
 	chip: {
-		width: 22,
+		minWidth: 22,
+		paddingInline: 3,
+		boxSizing: 'border-box',
 		height: 22,
 		borderRadius: 6,
 		display: 'inline-flex',
@@ -31,10 +34,26 @@ const styles = stylex.create({
 	W: { backgroundColor: colors.in, color: colors.canvas },
 	D: { backgroundColor: tint.pending25, color: colors.pending },
 	L: { backgroundColor: tint.out15, color: colors.out },
+	second: { backgroundColor: tint.silver15, color: colors.silver },
+	third: { backgroundColor: tint.bronze15, color: colors.bronze },
+	place: { fontSize: 10 },
 	debut: { color: colors.extra, fontSize: 12, fontWeight: 700 },
 });
 
-const LABEL: Record<FormResult, string> = { W: 'won', D: 'drew', L: 'lost' };
+/**
+ * One game as a chip. A loss of two teams is just a loss, but out of three or
+ * four, second and last are different evenings, so those show the place.
+ */
+const chipFor = ({ result, place, teams }: FormMark) => {
+	if (result === 'W') return { text: 'W', label: 'won', style: styles.W };
+	if (result === 'D') return { text: 'D', label: 'drew', style: styles.D };
+	if (teams <= 2) return { text: 'L', label: 'lost', style: styles.L };
+
+	const text = placeLabel(place - 1);
+	const colour = place === 2 ? styles.second : place === 3 ? styles.third : styles.L;
+
+	return { text, label: `came ${text} of ${teams}`, style: [styles.place, colour] };
+};
 
 /** Everybody's last five, oldest first, the way a printed programme lists form. */
 const FormGuide = ({ form, personOf }: { form: FormLine[]; personOf: (uid: string) => PersonRow }) => (
@@ -51,15 +70,19 @@ const FormGuide = ({ form, personOf }: { form: FormLine[]; personOf: (uid: strin
 							<span {...stylex.props(styles.debut)}>Debut</span>
 						) : (
 							<span {...stylex.props(styles.results)}>
-								{results.map((result, index) => (
-									<span
-										key={index}
-										aria-label={LABEL[result]}
-										{...stylex.props(styles.chip, styles[result])}
-									>
-										{result}
-									</span>
-								))}
+								{results.map((mark, index) => {
+									const chip = chipFor(mark);
+
+									return (
+										<span
+											key={index}
+											aria-label={chip.label}
+											{...stylex.props(styles.chip, chip.style)}
+										>
+											{chip.text}
+										</span>
+									);
+								})}
 							</span>
 						)}
 					</li>

@@ -5,7 +5,8 @@ import { isConfirmed } from '@shared/game';
 import type { FormLine, Rivalry, Storyline, TeamOdds } from '@shared/matchday';
 import { getForm, getRivalry, getStorylines, getTeamOdds } from '@shared/matchday';
 import { MIN_TOURNAMENT_PLAYERS } from '@shared/tournament';
-import type { PlayerRating, TournamentTeams } from '@shared/types';
+import type { AppUser, PlayerRating, TournamentTeams } from '@shared/types';
+import { nameByUid } from '../lib/people';
 import { useSeasonContext } from '../components/SeasonProvider';
 import { useLedger, useResponses, useTournamentTeams, useUsersByUid } from './useData';
 
@@ -40,6 +41,10 @@ const useProgrammeSources = (seasonId: string, gameId: string, on: boolean) => {
 		retry: ledger.retry,
 	};
 };
+
+/** The pool in name order, which is how a full tie on form reads. */
+const byName = (uids: string[], usersByUid: Map<string, AppUser>) =>
+	[...uids].sort((a, b) => nameByUid(usersByUid, a).localeCompare(nameByUid(usersByUid, b)));
 
 /** Odds only once there is a lineup worth having odds for. */
 const oddsFor = (teams: TournamentTeams | null, playing: number, slotMinutes: number, seed: string) =>
@@ -92,7 +97,7 @@ export const useProgramme = (seasonId: string, gameId: string, enabled: boolean)
 			pool,
 			odds,
 			squads: teams?.teams.map(team => team.uids) ?? [],
-			form: getForm(entries, pool),
+			form: getForm(entries, byName(pool, usersByUid)),
 			rivalry: getRivalry(entries, pool, teams),
 			storylines: getStorylines(entries, pool, ratings, game.kickoffMillis),
 		};

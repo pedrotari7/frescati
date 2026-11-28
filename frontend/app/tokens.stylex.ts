@@ -145,6 +145,8 @@ export const tint = stylex.defineConsts({
 	gold15: `color-mix(in srgb, ${colors.gold} 15%, transparent)`,
 	flare15: `color-mix(in srgb, ${colors.flare} 15%, transparent)`,
 	sky15: `color-mix(in srgb, ${colors.sky} 15%, transparent)`,
+	silver15: `color-mix(in srgb, ${colors.silver} 15%, transparent)`,
+	bronze15: `color-mix(in srgb, ${colors.bronze} 15%, transparent)`,
 	gold30: `color-mix(in srgb, ${colors.gold} 30%, transparent)`,
 	silver30: `color-mix(in srgb, ${colors.silver} 30%, transparent)`,
 	bronze30: `color-mix(in srgb, ${colors.bronze} 30%, transparent)`,
