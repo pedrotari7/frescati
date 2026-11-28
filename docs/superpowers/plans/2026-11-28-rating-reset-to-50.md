@@ -195,13 +195,34 @@
 
 ### Task 8: The run (with you, in one sitting)
 
-Not code. Do it on a day with no game, after Tasks 1 to 7 are merged to `main`.
+Not code. Do it on a day with no game, in one sitting, from merge to check.
 
-- [ ] **Pre-flight.** No game today; no game played but not yet confirmed; no open man-of-the-match vote. Check in the app's admin views, or with a quick Firestore query for `resultFinalisedAt` missing on past non-cancelled games.
-- [ ] **Managed export.** `gcloud firestore export gs://<bucket>/rating-reset-<date> --project <project>`. You choose the bucket. Wait for "Export completed".
-- [ ] **JSON backup.** `pnpm --filter backend backup-ratings` and note the printed path and counts.
-- [ ] **Deploy.** `firebase deploy --only functions` (confirm deleting `setStartingRating`), then the frontend through the usual Vercel path.
-- [ ] **Preview.** `pnpm --filter backend preview-rating-reset`. You review the table and the anomalies. Stop here if anything looks wrong.
-- [ ] **Reset.** `pnpm --filter backend replay-ratings --from-scratch`.
-- [ ] **Check.** Run `preview-rating-reset` again: every `diff` is 0. Spot-check the season table and two profiles in the app.
-- [ ] **If wrong.** `pnpm --filter backend restore-ratings <file>`, then roll back the deploy to the previous commit if the code is at fault. The managed export (`gcloud firestore import`) is the last resort.
+**Merging is deploying.** A push to `main` runs `.github/workflows/ci.yml`. Once every suite is green (shared, frontend, backend, rules, e2e, typecheck, format, fallow), `deploy-backend` runs `firebase deploy --only functions,firestore:rules,firestore:indexes,storage --force`. The `--force` deletes `setStartingRating` without asking. `deploy-frontend` follows it. Vercel's git integration no longer deploys `main`, so there is no separate frontend step. The reset runs from your laptop against production after both jobs are green.
+
+- [ ] **1. Pre-flight.** No game today. No game played but not yet confirmed. No open man-of-the-match vote. Check in the app's admin views, or query for past games that are not cancelled and have no `resultFinalisedAt`.
+- [ ] **2. Managed export.** `gcloud firestore export gs://<bucket>/rating-reset-<date> --project <project>`. You choose the bucket. Wait for "Export completed".
+- [ ] **3. Merge** the branch to `main` in the quiet window.
+- [ ] **4. Wait for the deploy.** `deploy-backend` and `deploy-frontend` both green in the `ci` run for the merge commit. Then `firebase functions:list --project <project>` and confirm `setStartingRating` is not in it.
+- [ ] **5. Check out the merged commit** locally (`git checkout main && git pull`, and confirm `git rev-parse HEAD` is the commit CI deployed). Then `nvm use` and `pnpm install`.
+- [ ] **6. Point the shell at production.** `echo $FIRESTORE_EMULATOR_HOST` prints nothing; `unset FIRESTORE_EMULATOR_HOST` if it does. Every script prints a banner first, and it must read the production project id with no "(emulator at ...)" after it. Make sure the laptop clock is synced (System Settings, Date & Time, set automatically), because the ladder lock's lease is timed off this clock.
+- [ ] **7. JSON backup.** `pnpm --filter backend backup-ratings`. Note the printed path and the counts, the ledger count in particular.
+- [ ] **8. Preview.** `time pnpm --filter backend preview-rating-reset`. Review it before going further:
+    - If it takes more than about 2 minutes, stop. The reset does more work than the preview and holds a 6-minute lease, so lengthen `LEASE_MS` in `backend/src/lib/ladderLock.ts` and ship that first.
+    - Any row whose name is a raw uid rather than a person's name needs looking into first. That uid has no profile, and the reset would create a stub one, which fires a "new player" push to admins.
+    - Read the "Games the reset will un-confirm" list. Each game there loses its result and ledger entry, and the hourly sweep will rate it afresh if it has scores. Expect it to be empty.
+    - Read "Ratings the ledger cannot account for". The reset deletes each one.
+- [ ] **9. Dry run.** `pnpm --filter backend replay-ratings --from-scratch --dry-run`. Its "N rated games to replay" must equal the ledger count the backup printed in step 7. Stop if it does not.
+- [ ] **10. Reset.** `pnpm --filter backend replay-ratings --from-scratch`. It ends with "Done. N games re-rated from 50." and a count of upcoming lineups re-picked.
+- [ ] **11. Check.** Run `pnpm --filter backend preview-rating-reset` again: every `diff` is 0. Spot-check the season table and two profiles in the app.
+
+**If the reset fails.**
+
+- [ ] Interrupted partway, by Ctrl-C or a crash: run `replay-ratings --from-scratch` again, never a plain `replay-ratings`, which would replay on top of the half-cleared ladder. Until the interrupted run's lease lapses it answers "The ladder is busy", for up to 6 minutes. Wait and run it again.
+- [ ] A stack trace after "Done. N games re-rated" means only the re-pick of upcoming lineups failed. The ratings are done. Running `--from-scratch` again is safe and re-picks them.
+
+**If the result is wrong.**
+
+- [ ] `pnpm --filter backend restore-ratings <file> --dry-run`, read what it would do, then the same without `--dry-run`. It refuses a game confirmed since the backup unless given `--force`.
+- [ ] Restore does not undo upcoming lineups. They stay as the reset re-picked them until somebody answers or an admin taps Reshuffle.
+- [ ] If the code is at fault, roll it back by pushing a revert to `main`, which goes out through CI like any other commit, or by a manual `firebase deploy` from the previous commit.
+- [ ] Last resort, if the backup file itself is the problem: `gcloud firestore import` from the managed export in step 2.

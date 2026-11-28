@@ -132,7 +132,7 @@ describe("the collection-group read of one player's answers", () => {
 	 * games list. `onSeasonWrite` reads the same way.
 	 *
 	 * Collection-group scope is the part that has to be declared: it is not what
-	 * an automatic single-field index gives you, and without it all three fail
+	 * an automatic single-field index gives you, and without it both fail
 	 * in production while passing everywhere here.
 	 */
 	const override = () =>

@@ -211,7 +211,7 @@ const noGamesNote = (player: AppUser): string =>
 /**
  * The name, the rating, and the two or three things worth a pill beside them.
  *
- * Drawn whether or not there is a career under it: somebody with no games still
+ * Drawn whether or not there is a career under it: somebody with no games
  * still has a name and a face.
  */
 const IdentityCard = ({

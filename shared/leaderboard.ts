@@ -27,10 +27,10 @@ export interface LadderRow {
  * average players beneath a wall of people who have never played.
  *
  * Which is why this asks `hasPlayed` rather than whether a rating is stored.
- * Somebody an admin gave a starting point to has a real rating, since the
- * balancer uses it from their first game, but they have played nothing, and
- * putting an estimate on the ladder above people who earned their place is
- * the same mistake in a more flattering shape.
+ * A stored rating on no games can only be one left from before the reset to
+ * 50, when an admin could set a starting point. That player has played
+ * nothing, and putting a guess on the ladder above people who earned their
+ * place is the same mistake in a more flattering shape.
  */
 export const getRatingLadder = (users: AppUser[]): LadderRow[] => {
 	const rated = users

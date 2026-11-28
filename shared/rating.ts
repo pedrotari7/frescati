@@ -193,10 +193,9 @@ export const toDisplayRating = (elo: number): number =>
  * The Elo behind a shown 0–100, the inverse of `toDisplayRating` across the
  * range that function can produce.
  *
- * Exists so an admin setting somebody's starting point can type the number the
- * whole app already shows them, rather than the Elo nobody but this file sees.
- * Not an inverse outside 0–100, and can't be: the display clamps, so every Elo
- * past the ceiling reads as the same 100.
+ * Lets a script or a test speak in the number the whole app shows, rather than
+ * the Elo nobody but this file sees. Not an inverse outside 0–100, and can't
+ * be: the display clamps, so every Elo past the ceiling reads as the same 100.
  */
 export const fromDisplayRating = (display: number): number =>
 	BASE_ELO + ((Math.max(0, Math.min(100, display)) - 50) / 50) * DISPLAY_SPAN;
@@ -207,11 +206,11 @@ export const isProvisional = (rating: Pick<PlayerRating, 'games'> | undefined): 
 /**
  * Whether this rating was earned on the pitch.
  *
- * A stored rating no longer implies one: an admin can set somebody's starting
- * point before their first game, which writes a real rating on `games: 0`.
- * Everywhere the question is "has the ladder had its say about this player",
- * meaning the all-time ladder and whether that starting point is still an
- * admin's to change, this is the test, not the presence of the field.
+ * A stored rating does not prove it. Admins used to be able to set a starting
+ * rating, which was stored on `games: 0`, and the reset to 50 clears those.
+ * A stored rating on no games can only be one left from before the reset.
+ * Wherever the question is "has the ladder had its say about this player",
+ * such as the all-time ladder, this is the test, not the presence of the field.
  */
 export const hasPlayed = (rating: Pick<PlayerRating, 'games'> | undefined): boolean => (rating?.games ?? 0) > 0;
 

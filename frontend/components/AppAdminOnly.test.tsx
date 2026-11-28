@@ -30,9 +30,9 @@ describe('AppAdminOnly', () => {
 	 * has the top bar's back chevron to leave by.
 	 */
 	it('keeps the screen it is standing in for named', () => {
-		render(<AppAdminOnly title='Starting ratings' message='Anything.' />);
+		render(<AppAdminOnly title='Activity' message='Anything.' />);
 
-		expect(screen.getByText('Starting ratings')).toBeInTheDocument();
+		expect(screen.getByText('Activity')).toBeInTheDocument();
 	});
 
 	// Five of six screens hang off /me; only the season creator goes elsewhere.
