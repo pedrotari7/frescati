@@ -215,34 +215,10 @@ export const isProvisional = (rating: Pick<PlayerRating, 'games'> | undefined): 
  */
 export const hasPlayed = (rating: Pick<PlayerRating, 'games'> | undefined): boolean => (rating?.games ?? 0) > 0;
 
-/**
- * A starting point set by an admin rather than won.
- *
- * `games: 0` is the whole of what makes it a starting point: it keeps the
- * player off the ladder, keeps the provisional K-factor on them so their first
- * few games still move them fast, and keeps it editable until they play.
- */
-export const createStartingRating = (elo: number, at: string): PlayerRating => ({ elo, games: 0, updatedAt: at });
-
 const kFactor = (rating: PlayerRating | undefined): number => (isProvisional(rating) ? PROVISIONAL_K_FACTOR : K_FACTOR);
 
-/**
- * What an unrated player starts on: the average of everyone in the season who
- * *is* rated, falling back to `BASE_ELO` for a group with no history at all.
- *
- * Deliberately the live average rather than a fixed number, so somebody joining
- * a strong group in week nine is not assumed to be a beginner.
- *
- * A starting rating an admin set counts towards it like any other. What this
- * average measures is how strong the group is, and somebody's considered
- * estimate of a real player is evidence about that. The alternative reads a
- * group whose ratings are all estimates as having no history at all.
- */
-export const getSeedElo = (ratedElos: number[]): number =>
-	ratedElos.length === 0 ? BASE_ELO : ratedElos.reduce((total, elo) => total + elo, 0) / ratedElos.length;
-
-/** A player's Elo, seeded if they have never been rated. */
-export const getElo = (rating: PlayerRating | undefined, seedElo: number): number => rating?.elo ?? seedElo;
+/** A player's Elo. Somebody never rated is rated at `BASE_ELO`, which displays as 50. */
+export const getElo = (rating: PlayerRating | undefined): number => rating?.elo ?? BASE_ELO;
 
 /** A team is as strong as its squad's average. */
 const getTeamElo = (squadElos: number[]): number =>
@@ -426,14 +402,13 @@ export interface RatingChange {
 export const getRatingChanges = (
 	players: RatingInput[],
 	matches: TournamentMatch[],
-	positions: number[],
-	seedElo: number
+	positions: number[]
 ): RatingChange[] => {
 	const teamCount = positions.length;
 	const records = getTeamRecords(teamCount, matches);
 
 	const squadElos: number[][] = Array.from({ length: teamCount }, () => []);
-	for (const player of players) squadElos[player.team]?.push(getElo(player.rating, seedElo));
+	for (const player of players) squadElos[player.team]?.push(getElo(player.rating));
 
 	const teamElos = squadElos.map(getTeamElo);
 
@@ -466,7 +441,7 @@ export const getRatingChanges = (
 
 		if (!team) return [];
 
-		const before = getElo(player.rating, seedElo);
+		const before = getElo(player.rating);
 		const delta = kFactor(player.rating) * team.swing;
 
 		return [{ uid: player.uid, before, after: before + delta, delta, rate: team.rate, expected: team.expected }];

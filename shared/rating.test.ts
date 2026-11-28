@@ -2,14 +2,13 @@ import {
 	applyMotmBonus,
 	applyRatingChange,
 	BASE_ELO,
-	createStartingRating,
 	fromDisplayRating,
 	getActualWins,
+	getElo,
 	getExpectedRate,
 	getLedgerBreakdown,
 	getMatchScore,
 	getRatingChanges,
-	getSeedElo,
 	getTeamRecords,
 	getWinProbability,
 	hasPlayed,
@@ -99,7 +98,7 @@ describe('hasPlayed', () => {
 	// The distinction the whole starting-rating feature turns on: a real stored
 	// rating that nobody earned.
 	it('is false for a starting rating an admin set', () => {
-		expect(hasPlayed(createStartingRating(1200, '2026-08-01T00:00:00.000Z'))).toBe(false);
+		expect(hasPlayed(rated(1200, 0))).toBe(false);
 	});
 
 	it('is true once a single game has been rated', () => {
@@ -107,28 +106,14 @@ describe('hasPlayed', () => {
 	});
 });
 
-describe('createStartingRating', () => {
-	it('stores the rating with no games behind it', () => {
-		expect(createStartingRating(1150, '2026-08-01T00:00:00.000Z')).toEqual({
-			elo: 1150,
-			games: 0,
-			updatedAt: '2026-08-01T00:00:00.000Z',
-		});
+describe('getElo', () => {
+	it('rates an unrated player at 50', () => {
+		expect(getElo(undefined)).toBe(BASE_ELO);
+		expect(toDisplayRating(getElo(undefined))).toBe(50);
 	});
 
-	// It is an opening bid, so the first few games have to be able to move it.
-	it('leaves the player provisional', () => {
-		expect(isProvisional(createStartingRating(1150, '2026-08-01T00:00:00.000Z'))).toBe(true);
-	});
-});
-
-describe('getSeedElo', () => {
-	it('falls back to the base for a group with no history', () => {
-		expect(getSeedElo([])).toBe(BASE_ELO);
-	});
-
-	it('seeds a newcomer at the group average rather than the base', () => {
-		expect(getSeedElo([1100, 1200, 1300])).toBe(1200);
+	it('reads a stored rating as it is', () => {
+		expect(getElo(rated(1234, 3))).toBe(1234);
 	});
 });
 
@@ -291,7 +276,7 @@ describe('getRatingChanges', () => {
 	// rather than a perfect 1. Winning every match is most of a perfect evening
 	// and winning them all by one goal is not the rest of it.
 	it('pays a clean sweep of one-goal wins, and the team that lost everything the same the other way', () => {
-		const changes = getRatingChanges(four, ladder, [0, 1, 2, 3], BASE_ELO);
+		const changes = getRatingChanges(four, ladder, [0, 1, 2, 3]);
 
 		expect(deltaOf(changes, 'a-0')).toBeCloseTo(22 / 3, 6);
 		expect(deltaOf(changes, 'b-0')).toBeCloseTo(22 / 9, 6);
@@ -308,7 +293,7 @@ describe('getRatingChanges', () => {
 			scoreA: 200,
 		}));
 
-		expect(deltaOf(getRatingChanges(four, rout, [0, 1, 2, 3], BASE_ELO), 'a-0')).toBeCloseTo(10, 1);
+		expect(deltaOf(getRatingChanges(four, rout, [0, 1, 2, 3]), 'a-0')).toBeCloseTo(10, 1);
 	});
 
 	// The whole point of reading a rate rather than a finishing place: winning
@@ -318,8 +303,7 @@ describe('getRatingChanges', () => {
 		const two = getRatingChanges(
 			[...squad(0, BASE_ELO, 5, 'a'), ...squad(1, BASE_ELO, 5, 'b')],
 			beat([0, 1]),
-			[0, 1],
-			BASE_ELO
+			[0, 1]
 		);
 
 		expect(deltaOf(two, 'a-0')).toBeCloseTo(22 / 3, 6);
@@ -332,7 +316,7 @@ describe('getRatingChanges', () => {
 		const players = [...squad(0, BASE_ELO, 5, 'a'), ...squad(1, BASE_ELO, 5, 'b'), ...squad(2, BASE_ELO, 5, 'c')];
 		const matches = [...drew([0, 1], [0, 1]), ...beat([0, 2], [0, 2], [1, 2], [1, 2])];
 
-		const changes = getRatingChanges(players, matches, [0, 1, 2], BASE_ELO);
+		const changes = getRatingChanges(players, matches, [0, 1, 2]);
 
 		expect(deltaOf(changes, 'a-0')).toBeCloseTo(14 / 3, 6);
 		expect(deltaOf(changes, 'b-0')).toBeCloseTo(8 / 3, 6);
@@ -345,7 +329,7 @@ describe('getRatingChanges', () => {
 		const players = [...squad(0, BASE_ELO, 5, 'a'), ...squad(1, BASE_ELO, 5, 'b'), ...squad(2, BASE_ELO, 5, 'c')];
 		const matches = [...drew([0, 1], [0, 1]), match(0, 2, 4, 0), match(0, 2, 1, 0), ...beat([1, 2], [1, 2])];
 
-		const changes = getRatingChanges(players, matches, [0, 1, 2], BASE_ELO);
+		const changes = getRatingChanges(players, matches, [0, 1, 2]);
 
 		expect(deltaOf(changes, 'a-0')).toBeGreaterThan(deltaOf(changes, 'b-0'));
 	});
@@ -357,7 +341,7 @@ describe('getRatingChanges', () => {
 	it('pays a two-team game by how the one match went', () => {
 		const players = [...squad(0, BASE_ELO, 5, 'a'), ...squad(1, BASE_ELO, 5, 'b')];
 		const won = (scoreA: number, scoreB: number) =>
-			deltaOf(getRatingChanges(players, [match(0, 1, scoreA, scoreB)], [0, 1], BASE_ELO), 'a-0');
+			deltaOf(getRatingChanges(players, [match(0, 1, scoreA, scoreB)], [0, 1]), 'a-0');
 
 		expect(won(14, 13)).toBeLessThan(won(14, 3));
 		expect(won(14, 3)).toBeLessThan(won(14, 0));
@@ -373,7 +357,7 @@ describe('getRatingChanges', () => {
 	it('has almost nothing left to give for running the score up', () => {
 		const players = [...squad(0, BASE_ELO, 5, 'a'), ...squad(1, BASE_ELO, 5, 'b')];
 		const won = (scoreA: number, scoreB: number) =>
-			deltaOf(getRatingChanges(players, [match(0, 1, scoreA, scoreB)], [0, 1], BASE_ELO), 'a-0');
+			deltaOf(getRatingChanges(players, [match(0, 1, scoreA, scoreB)], [0, 1]), 'a-0');
 
 		expect(won(9, 0) - won(5, 0)).toBeLessThan(1);
 		expect(won(1, 0) - won(0, 0)).toBeGreaterThan(won(9, 0) - won(1, 0));
@@ -387,20 +371,17 @@ describe('getRatingChanges', () => {
 			...squad(3, 850, 4, 'd'),
 		];
 
-		expect(sum(getRatingChanges(players, ladder, [0, 1, 2, 3], BASE_ELO).map(change => change.delta))).toBeCloseTo(
-			0,
-			6
-		);
+		expect(sum(getRatingChanges(players, ladder, [0, 1, 2, 3]).map(change => change.delta))).toBeCloseTo(0, 6);
 	});
 
 	it('pays less for winning with a stacked team than with a weak one', () => {
 		const stacked = deltaOf(
-			getRatingChanges([...squad(0, 1300, 5, 'a'), ...squad(1, 900, 5, 'b')], beat([0, 1]), [0, 1], BASE_ELO),
+			getRatingChanges([...squad(0, 1300, 5, 'a'), ...squad(1, 900, 5, 'b')], beat([0, 1]), [0, 1]),
 			'a-0'
 		);
 
 		const underdog = deltaOf(
-			getRatingChanges([...squad(0, 900, 5, 'a'), ...squad(1, 1300, 5, 'b')], beat([0, 1]), [0, 1], BASE_ELO),
+			getRatingChanges([...squad(0, 900, 5, 'a'), ...squad(1, 1300, 5, 'b')], beat([0, 1]), [0, 1]),
 			'a-0'
 		);
 
@@ -410,14 +391,14 @@ describe('getRatingChanges', () => {
 
 	it('draws nothing when a team finishes exactly where it was expected to', () => {
 		const players = [...squad(0, 1200, 5, 'a'), ...squad(1, 1200, 5, 'b')];
-		const changes = getRatingChanges(players, drew([0, 1]), [0, 0], BASE_ELO);
+		const changes = getRatingChanges(players, drew([0, 1]), [0, 0]);
 
 		expect(changes.every(change => Math.abs(change.delta) < 1e-9)).toBe(true);
 	});
 
 	it('records what the movement was read off', () => {
 		const players = [...squad(0, BASE_ELO, 5, 'a'), ...squad(1, BASE_ELO, 5, 'b')];
-		const changes = getRatingChanges(players, [...beat([0, 1]), ...drew([0, 1])], [0, 1], BASE_ELO);
+		const changes = getRatingChanges(players, [...beat([0, 1]), ...drew([0, 1])], [0, 1]);
 
 		// A 1-0 and a 0-0: five sixths of the first, half of the second.
 		expect(changes.find(change => change.uid === 'a-0')).toMatchObject({ rate: 2 / 3, expected: 0.5 });
@@ -430,20 +411,19 @@ describe('getRatingChanges', () => {
 			...squad(1, BASE_ELO, 5, 'b'),
 		];
 
-		const changes = getRatingChanges(players, beat([0, 1]), [0, 1], BASE_ELO);
+		const changes = getRatingChanges(players, beat([0, 1]), [0, 1]);
 
 		expect(deltaOf(changes, 'new')).toBeCloseTo(deltaOf(changes, 'a-0') * 2, 6);
 	});
 
-	it('seeds an unrated player from the group average', () => {
+	it('rates an unrated player at 50 whatever the rest are rated', () => {
 		const changes = getRatingChanges(
 			[{ uid: 'new', rating: undefined, team: 0 }, ...squad(1, 1150, 1, 'b')],
 			beat([0, 1]),
-			[0, 1],
-			1150
+			[0, 1]
 		);
 
-		expect(changes.find(change => change.uid === 'new')!.before).toBe(1150);
+		expect(changes.find(change => change.uid === 'new')!.before).toBe(BASE_ELO);
 	});
 
 	// An evening that stopped after one scoreline said nothing about the team
@@ -451,7 +431,7 @@ describe('getRatingChanges', () => {
 	// two who did play are rated as the two-team game it turned out to be.
 	it('leaves out a team that never got on the pitch', () => {
 		const players = [...squad(0, BASE_ELO, 4, 'a'), ...squad(1, BASE_ELO, 4, 'b'), ...squad(2, BASE_ELO, 4, 'c')];
-		const changes = getRatingChanges(players, beat([0, 1]), [0, 1, 2], BASE_ELO);
+		const changes = getRatingChanges(players, beat([0, 1]), [0, 1, 2]);
 
 		expect(changes.some(change => change.uid.startsWith('c-'))).toBe(false);
 		expect(deltaOf(changes, 'a-0')).toBeCloseTo(22 / 3, 6);

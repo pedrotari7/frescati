@@ -2,7 +2,7 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { logger } from 'firebase-functions';
 import { FieldValue } from 'firebase-admin/firestore';
 import type { AppUser, GameResponse } from '../../shared/types';
-import { createStartingRating, fromDisplayRating, hasPlayed } from '../../shared/rating';
+import { fromDisplayRating, hasPlayed } from '../../shared/rating';
 import { db, ENFORCE_APP_CHECK, REGION } from './lib/firebase';
 import { requireAppAdmin } from './lib/auth';
 import { requireId } from './lib/ids';
@@ -133,7 +133,7 @@ export const setStartingRating = onCall<{ uid: string; rating: number | null }>(
 				rating:
 					rating === null
 						? FieldValue.delete()
-						: createStartingRating(fromDisplayRating(rating), new Date().toISOString()),
+						: { elo: fromDisplayRating(rating), games: 0, updatedAt: new Date().toISOString() },
 			},
 			{ merge: true }
 		);

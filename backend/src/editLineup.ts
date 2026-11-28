@@ -4,11 +4,11 @@ import type { DocumentReference } from 'firebase-admin/firestore';
 import type { TournamentTeams } from '../../shared/types';
 import { isConfirmed } from '../../shared/game';
 import { findTeamIndex, withPlayerOn, withTeamsSwapped, wouldEmptyASquad } from '../../shared/lineup';
-import { getElo, getSeedElo } from '../../shared/rating';
+import { getElo } from '../../shared/rating';
 import { db, ENFORCE_APP_CHECK, REGION } from './lib/firebase';
 import { requireSeasonAdmin } from './lib/auth';
 import { requireId } from './lib/ids';
-import { getGame, getProfiles, getResponses, getSeason } from './lib/data';
+import { getGame, getProfiles, getResponses } from './lib/data';
 import { instrument } from './lib/sentry';
 
 /**
@@ -94,21 +94,12 @@ const requireInThePool = async (seasonId: string, gameId: string, uid: string): 
  * a real zero on the card and drags the squad average down with it, which is a
  * worse lie than a rating twenty minutes out of date. So somebody arriving on a
  * sheet gets the number the optimizer would have given them: their own rating,
- * or the season's live average if they have none.
+ * or 50 if they have none.
  */
-const getDisplayElo = async (seasonId: string, uid: string): Promise<number> => {
-	const season = await getSeason(seasonId);
-	if (!season) return getSeedElo([]);
+const getDisplayElo = async (uid: string): Promise<number> => {
+	const users = await getProfiles([uid]);
 
-	const users = await getProfiles([...new Set([...season.memberUids, uid])]);
-
-	const seedElo = getSeedElo(
-		season.memberUids
-			.map(member => users.get(member)?.rating?.elo)
-			.filter((elo): elo is number => typeof elo === 'number')
-	);
-
-	return getElo(users.get(uid)?.rating, seedElo);
+	return getElo(users.get(uid)?.rating);
 };
 
 export const setPlayerTeam = onCall<{ seasonId?: string; gameId?: string; uid?: string; teamIndex?: number | null }>(
@@ -159,9 +150,7 @@ export const setPlayerTeam = onCall<{ seasonId?: string; gameId?: string; uid?: 
 		await teamsRef.set(
 			{
 				teams: withPlayerOn(lineup.teams, uid, to),
-				...(to !== null && lineup.elos[uid] === undefined
-					? { elos: { [uid]: await getDisplayElo(seasonId, uid) } }
-					: {}),
+				...(to !== null && lineup.elos[uid] === undefined ? { elos: { [uid]: await getDisplayElo(uid) } } : {}),
 				edited: { by: callerUid, at: new Date().toISOString() },
 			},
 			{ merge: true }

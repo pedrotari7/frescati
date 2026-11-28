@@ -208,9 +208,8 @@ describe('setPlayerTeam', () => {
 
 		await move('newcomer', 0);
 
-		// Sofia is the season's only rated member, so she is the whole average an
-		// unrated newcomer seeds at.
-		expect((await readTeams(SEASON_ID, GAME_ID))?.elos.newcomer).toBe(BASE_ELO + 200);
+		// An unrated newcomer is rated at 50, however strong Sofia is.
+		expect((await readTeams(SEASON_ID, GAME_ID))?.elos.newcomer).toBe(BASE_ELO);
 	});
 });
 

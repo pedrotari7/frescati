@@ -186,14 +186,21 @@ const priceEntry = async (
 		return { skip: 'rated somebody unrated with no seed recorded, run backfill-ledger-seed' };
 
 	const players: RatingInput[] = lineup.teams.flatMap(team =>
-		team.uids.map(uid => ({ uid, rating: entry.before[uid] ?? undefined, team: team.index }))
+		team.uids.map(uid => ({
+			uid,
+			// An unrated player is rated off the seed the entry recorded, so an old
+			// entry is replayed off what it was originally rated off.
+			rating: entry.before[uid] ?? {
+				elo: entry.seedElo ?? BASE_ELO,
+				games: 0,
+				updatedAt: entry.finalisedAt,
+			},
+			team: team.index,
+		}))
 	);
 
 	const positions = getPositions(getStandings(lineup.teams.length, matches));
-	const changes = applyMotmBonus(
-		getRatingChanges(players, matches, positions, entry.seedElo ?? BASE_ELO),
-		entry.motm ?? []
-	);
+	const changes = applyMotmBonus(getRatingChanges(players, matches, positions), entry.motm ?? []);
 
 	const anybody = biggest(changes.map(change => change.delta));
 

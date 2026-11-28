@@ -161,9 +161,8 @@ export interface AppUser {
 	client?: ClientInfo;
 	/**
 	 * Absent until they've played a rated game, or an app admin set them a
-	 * starting point. A player with neither is seeded from the group average at
-	 * selection time rather than carrying a stored placeholder, the same reasoning
-	 * as a missing response document.
+	 * starting point. A player with neither is rated at 50 rather than carrying
+	 * a stored placeholder, the same reasoning as a missing response document.
 	 */
 	rating?: PlayerRating;
 	/**
@@ -939,8 +938,9 @@ export interface RatingLedgerEntry {
 	before: Record<string, PlayerRating | null>;
 	after: Record<string, PlayerRating>;
 	/**
-	 * The Elo an unrated player was seeded at for this game: the live average of
-	 * the season's rated members, as it stood when the game was rated.
+	 * The Elo an unrated player was rated off for this game. `BASE_ELO` on
+	 * anything rated since unrated meant 50; older entries hold the season
+	 * average they were rated off at the time.
 	 *
 	 * Stored because `before: null` answers a different question. That field
 	 * exists so a rewind can restore *nothing*, which is what somebody with no
