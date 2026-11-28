@@ -204,7 +204,7 @@ export interface PushDevice {
  * tell them apart, and the clamp quietly breaks the zero-sum property the
  * update relies on. `toDisplayRating` in `rating.ts` does the mapping.
  *
- * Written only by the rating functions and by `setStartingRating`; security
+ * Written only by the rating functions; security
  * rules freeze it against client writes the same way `isAppAdmin` is frozen.
  */
 export interface PlayerRating {

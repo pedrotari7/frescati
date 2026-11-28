@@ -3,10 +3,9 @@ vi.mock('../src/lib/rebuild', () => ({ runTeamRebuild: vi.fn().mockResolvedValue
 import { logger } from 'firebase-functions';
 import { getFunctions } from 'firebase-admin/functions';
 import { runTeamRebuild } from '../src/lib/rebuild';
-import { enqueueTeamRebuild, invalidateTeams, TEAM_REBUILD_QUEUE } from '../src/lib/teams';
+import { enqueueTeamRebuild, TEAM_REBUILD_QUEUE } from '../src/lib/teams';
 import * as sentry from '../src/lib/sentry';
 import { REGION } from '../src/lib/firebase';
-import { clearAuth, clearFirestore, getDb, writeGame, writeSeason } from './helpers';
 import type { Mock, MockedFunction } from 'vitest';
 
 /**
@@ -195,63 +194,5 @@ describe('queueing a rebuild as deployed', () => {
 		await expect(enqueueTeamRebuild(task)).resolves.toBeUndefined();
 
 		expect(report).toHaveBeenCalledWith('Could not queue a team rebuild', { ...task }, refused);
-	});
-});
-
-describe('invalidateTeams', () => {
-	let restore: () => void;
-
-	beforeEach(async () => {
-		restore = setEmulated(false);
-		await clearFirestore();
-		await clearAuth();
-	});
-
-	afterEach(() => restore());
-
-	const generationOf = async (): Promise<number | undefined> => {
-		const snapshot = await getDb().doc(`seasons/${SEASON_ID}/games/${GAME_ID}`).get();
-
-		return (snapshot.data() as { teamsGeneration?: number } | undefined)?.teamsGeneration;
-	};
-
-	it('bumps the generation and queues that same generation', async () => {
-		const { enqueue } = stubQueue();
-		await writeSeason(SEASON_ID);
-		await writeGame(SEASON_ID, GAME_ID, { teamsGeneration: 7 });
-
-		await invalidateTeams(SEASON_ID, GAME_ID);
-
-		expect(await generationOf()).toBe(8);
-		// Queueing the generation it just wrote is what lets the handler drop
-		// itself when a later answer has moved on.
-		expect(enqueue).toHaveBeenCalledWith(
-			{ seasonId: SEASON_ID, gameId: GAME_ID, generation: 8 },
-			expect.anything()
-		);
-	});
-
-	it('starts a game that has never had a lineup at generation 1', async () => {
-		const { enqueue } = stubQueue();
-		await writeSeason(SEASON_ID);
-		await writeGame(SEASON_ID, GAME_ID);
-
-		await invalidateTeams(SEASON_ID, GAME_ID);
-
-		expect(await generationOf()).toBe(1);
-		expect(enqueue).toHaveBeenCalledWith(
-			{ seasonId: SEASON_ID, gameId: GAME_ID, generation: 1 },
-			expect.anything()
-		);
-	});
-
-	it('is silent on a game that has gone', async () => {
-		const { enqueue } = stubQueue();
-
-		// The caller found it a moment ago through a response that outlived it,
-		// and a cascade delete is on its way to that too.
-		await expect(invalidateTeams(SEASON_ID, 'ghost-game')).resolves.toBeUndefined();
-
-		expect(enqueue).not.toHaveBeenCalled();
 	});
 });

@@ -82,7 +82,6 @@ const DEPLOYED = [
 	'sendTestPush',
 	'setAppAdmin',
 	'setPlayerTeam',
-	'setStartingRating',
 	'setTeamLetter',
 	'throwTestError',
 ];
