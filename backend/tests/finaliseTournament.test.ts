@@ -1,4 +1,5 @@
 import * as finalise from '../src/lib/finalise';
+import { getSeason } from '../src/lib/data';
 import { finaliseDueTournaments, finaliseTournament, onMatchWrite } from '../src/finaliseTournament';
 import {
 	callRequest,
@@ -167,6 +168,23 @@ describe('finaliseTournament', () => {
 		await finaliseTournament.run(callRequest({ seasonId: SEASON_ID, gameId: GAME_ID }, { uid: ADMIN }));
 
 		expect(await readRatingLedger(GAME_ID)).not.toHaveProperty('seedElo');
+	});
+
+	it('rates the same game the same way from an in-memory ladder', async () => {
+		await setUpGame();
+		const rating = { elo: 1100, games: 3, updatedAt: hoursFromNow(-48) };
+		await writeUser('p1', { rating });
+		await writeGameMatches([[2, 1]]);
+
+		const season = (await getSeason(SEASON_ID))!;
+		const at = new Date().toISOString();
+		const inputs = await finalise.loadRatedGame(SEASON_ID, GAME_ID, season);
+		const ladder = new Map([['p1', rating]]);
+
+		expect(inputs).not.toBeNull();
+		expect(finalise.rateGame(inputs!, uid => ladder.get(uid), at)).toEqual(
+			await finalise.computeGameRatings(SEASON_ID, GAME_ID, season, at)
+		);
 	});
 
 	it('lets an app admin confirm even without season adminUids', async () => {
