@@ -88,6 +88,27 @@ export const enqueueTeamRebuild = async (task: TeamRebuildTask): Promise<void> =
 };
 
 /**
+ * The transaction half of `invalidateTeams`: bump the game's generation and say
+ * what it became, or `null` when the game has gone. Split out because a script
+ * has no task queue to hand the rebuild to and runs it in-process instead, but
+ * still needs the same race-free bump.
+ */
+export const bumpTeamsGeneration = async (seasonId: string, gameId: string): Promise<number | null> => {
+	const gameRef = db.doc(`seasons/${seasonId}/games/${gameId}`);
+
+	return db.runTransaction(async transaction => {
+		const gameSnap = await transaction.get(gameRef);
+
+		if (!gameSnap.exists) return null;
+
+		const next = ((gameSnap.data() as { teamsGeneration?: number }).teamsGeneration ?? 0) + 1;
+		transaction.update(gameRef, { teamsGeneration: next });
+
+		return next;
+	});
+};
+
+/**
  * Mark a game's lineup stale and queue the rebuild, without touching its
  * counters.
  *
@@ -106,18 +127,7 @@ export const enqueueTeamRebuild = async (task: TeamRebuildTask): Promise<void> =
  * response that outlived it, and a cascade delete is on its way to that too.
  */
 export const invalidateTeams = async (seasonId: string, gameId: string): Promise<void> => {
-	const gameRef = db.doc(`seasons/${seasonId}/games/${gameId}`);
-
-	const generation = await db.runTransaction(async transaction => {
-		const gameSnap = await transaction.get(gameRef);
-
-		if (!gameSnap.exists) return null;
-
-		const next = ((gameSnap.data() as { teamsGeneration?: number }).teamsGeneration ?? 0) + 1;
-		transaction.update(gameRef, { teamsGeneration: next });
-
-		return next;
-	});
+	const generation = await bumpTeamsGeneration(seasonId, gameId);
 
 	if (generation === null) return;
 

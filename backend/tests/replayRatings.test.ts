@@ -1,12 +1,17 @@
 import { main as replayRatings } from '../scripts/replayRatings';
+import { UsageError } from '../scripts/lib/script';
 import type { ScriptContext } from '../scripts/lib/script';
+import * as finalise from '../src/lib/finalise';
 import {
 	clearFirestore,
 	getDb,
+	readGame,
 	readRatingLedger,
+	readTeams,
 	readUser,
 	writeGame,
 	writeMatch,
+	writeResponse,
 	writeSeason,
 	writeTeams,
 	writeUser,
@@ -34,11 +39,12 @@ const TEAM_A = ['p1', 'p2', 'p3', 'p4'];
 const TEAM_B = ['p5', 'p6', 'p7', 'p8'];
 const EVERYBODY = [...TEAM_A, ...TEAM_B];
 
-const context = ({ args = [] as string[], dryRun = false } = {}): ScriptContext => ({
+const context = ({ args = [] as string[], dryRun = false, flags = [] as string[] } = {}): ScriptContext => ({
 	db: getDb(),
 	projectId: 'demo-frescati',
 	dryRun,
 	args,
+	flags: new Set(flags),
 });
 
 const output = (): string => (console.log as Mock).mock.calls.map(call => call.map(String).join(' ')).join('\n');
@@ -157,5 +163,99 @@ describe('replay-ratings', () => {
 		await expect(replayRatings(context({ args: ['2026-09-01', '2026-09-08'] }))).rejects.toThrow(
 			'One date at most'
 		);
+	});
+
+	describe('--from-scratch', () => {
+		const FROM_SCRATCH = ['--from-scratch'];
+		const DAY = 24 * 60 * 60 * 1000;
+
+		/** A game still to be played, eight players in, and a lineup that is a generation behind the game. */
+		const upcomingGame = async (gameId: string, overrides: Record<string, unknown> = {}, lineup = {}) => {
+			const kickoff = new Date(Date.now() + 3 * DAY).toISOString();
+
+			await writeGame(SEASON_ID, gameId, { kickoff, teamsGeneration: 5, ...overrides });
+			await writeTeams(SEASON_ID, gameId, [TEAM_A, TEAM_B], { generation: 5, ...lineup });
+
+			for (const uid of EVERYBODY) await writeResponse(SEASON_ID, gameId, uid);
+		};
+
+		it('resets from scratch when asked', async () => {
+			await ratedGame('game-1', '2026-09-01T17:00:00.000Z', USED_TO_PAY);
+			await getDb()
+				.doc('ratingLedger/game-1')
+				.update({ 'before.p1': rating(1200) });
+			await writeUser('p9', { rating: rating(1300) });
+
+			await replayRatings(context({ flags: FROM_SCRATCH }));
+
+			// Nobody carries the 1200 in, and a first game moves a player twice as far.
+			expect((await readUser('p1'))?.rating?.elo).toBe(1000 + 2 * NOW_PAYS);
+			expect((await readUser('p5'))?.rating?.elo).toBe(1000 - 2 * NOW_PAYS);
+			expect(await readUser('p9')).not.toHaveProperty('rating');
+			expect(output()).toContain('1 game re-rated');
+		});
+
+		it('refuses a date with --from-scratch', async () => {
+			await expect(replayRatings(context({ args: ['2026-09-01'], flags: FROM_SCRATCH }))).rejects.toBeInstanceOf(
+				UsageError
+			);
+		});
+
+		it('writes nothing on a dry run', async () => {
+			await ratedGame('game-1', '2026-09-01T17:00:00.000Z', USED_TO_PAY);
+			await upcomingGame('game-2');
+
+			await replayRatings(context({ dryRun: true, flags: FROM_SCRATCH }));
+
+			expect((await readUser('p1'))?.rating?.elo).toBe(1000 + USED_TO_PAY);
+			expect((await readGame(SEASON_ID, 'game-2'))?.teamsGeneration).toBe(5);
+			expect(output()).toContain('and clears every stored rating first');
+			expect(output()).toContain('Dry run, nothing written');
+		});
+
+		it('re-picks an upcoming lineup, and leaves a confirmed or hand-edited one alone', async () => {
+			await ratedGame('game-1', '2026-09-01T17:00:00.000Z', USED_TO_PAY);
+			await upcomingGame('upcoming');
+			await upcomingGame('edited', {}, { edited: true });
+			await upcomingGame('confirmed', { resultFinalisedAt: '2026-08-01T00:00:00.000Z' });
+
+			await replayRatings(context({ flags: FROM_SCRATCH }));
+
+			expect((await readTeams(SEASON_ID, 'upcoming'))?.generation).toBe(6);
+			expect((await readTeams(SEASON_ID, 'edited'))?.generation).toBe(5);
+			expect((await readTeams(SEASON_ID, 'confirmed'))?.generation).toBe(5);
+			expect((await readGame(SEASON_ID, 'confirmed'))?.teamsGeneration).toBe(5);
+			expect(output()).toContain('2 upcoming games re-picked');
+		});
+
+		it('skips a cancelled game and one already played', async () => {
+			await upcomingGame('cancelled', { status: 'cancelled' });
+			await upcomingGame('past', { kickoff: '2026-01-01T17:00:00.000Z' });
+
+			await replayRatings(context({ flags: FROM_SCRATCH }));
+
+			expect((await readGame(SEASON_ID, 'cancelled'))?.teamsGeneration).toBe(5);
+			expect((await readGame(SEASON_ID, 'past'))?.teamsGeneration).toBe(5);
+		});
+
+		it('says to run it again when the reset stops partway, and rethrows', async () => {
+			const failure = new Error('lease lost');
+			vi.spyOn(finalise, 'resetRatingsFromScratch').mockRejectedValueOnce(failure);
+			const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+			await expect(replayRatings(context({ flags: FROM_SCRATCH }))).rejects.toBe(failure);
+
+			expect(errors.mock.calls.flat().join('\n')).toContain(
+				'The reset stopped partway. Run replay-ratings --from-scratch again; a plain replay will not repair it.'
+			);
+		});
+
+		it('says the ladder is busy when the lock never came free', async () => {
+			vi.spyOn(finalise, 'resetRatingsFromScratch').mockResolvedValueOnce(null);
+
+			await replayRatings(context({ flags: FROM_SCRATCH }));
+
+			expect(output()).toContain('The ladder is busy, try again in a minute.');
+		});
 	});
 });

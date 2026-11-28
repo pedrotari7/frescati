@@ -27,6 +27,8 @@ export interface ScriptContext {
 	dryRun: boolean;
 	/** Positional arguments, with every `--flag` removed. */
 	args: string[];
+	/** Every `--flag` except `--dry-run`, which has its own field. Absent counts as none. */
+	flags?: ReadonlySet<string>;
 }
 
 /**
@@ -131,6 +133,9 @@ export const runScript = (main: (context: ScriptContext) => Promise<void>): void
 			projectId,
 			dryRun: process.argv.includes('--dry-run'),
 			args: process.argv.slice(2).filter(argument => !argument.startsWith('--')),
+			flags: new Set(
+				process.argv.slice(2).filter(argument => argument.startsWith('--') && argument !== '--dry-run')
+			),
 		});
 	};
 
