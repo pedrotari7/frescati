@@ -4,6 +4,8 @@ import { logger } from 'firebase-functions';
 import type {
 	PlayerRating,
 	RatingLedgerEntry,
+	Game,
+	GameStatus,
 	Season,
 	TournamentMatch,
 	TournamentResult,
@@ -182,6 +184,17 @@ export const computeGameRatings = async (
 };
 
 /**
+ * The status a rating write leaves a game on, or none for a cancelled one.
+ *
+ * An admin can cancel a game after it was confirmed, and a replay that marked
+ * it `played` or `scheduled` would undo that. Each change of status reaches
+ * `onGameWrite`, so the players would be told it was back on, and a restore
+ * that put `cancelled` back would tell them again that it was off.
+ */
+const statusAfter = (game: Pick<Game, 'status'>, next: GameStatus): { status?: GameStatus } =>
+	game.status === 'cancelled' ? {} : { status: next };
+
+/**
  * Write a game's ratings: every affected profile, the result, the ledger entry
  * and the marker that closes the scoreboard.
  *
@@ -193,7 +206,7 @@ const commitGameRatings = async (
 	seasonId: string,
 	gameId: string,
 	ratings: GameRatings,
-	kickoff: string,
+	game: Pick<Game, 'kickoff' | 'status'>,
 	finalisedAt: string,
 	finalisedBy: string | null
 ): Promise<void> => {
@@ -209,8 +222,8 @@ const commitGameRatings = async (
 	const entry: RatingLedgerEntry = {
 		seasonId,
 		gameId,
-		kickoff,
-		kickoffMillis: Date.parse(kickoff),
+		kickoff: game.kickoff,
+		kickoffMillis: Date.parse(game.kickoff),
 		finalisedAt,
 		before: ratings.before,
 		after: ratings.after,
@@ -243,12 +256,12 @@ const commitGameRatings = async (
 		// decide how a past game renders. `getGameLifecycle` derives that from
 		// `endsAt`, so this is a marker for the sweep rather than a state
 		// change anybody sees.
-		batch => batch.update(gameRef, { resultFinalisedAt: finalisedAt, status: 'played' }),
+		batch => batch.update(gameRef, { resultFinalisedAt: finalisedAt, ...statusAfter(game, 'played') }),
 	]);
 };
 
 /** Undo a game entirely. Used when a replay finds every score has been cleared. */
-const clearGameRatings = async (seasonId: string, gameId: string): Promise<void> => {
+const clearGameRatings = async (seasonId: string, gameId: string, game: Pick<Game, 'status'>): Promise<void> => {
 	const gameRef = db.doc(`seasons/${seasonId}/games/${gameId}`);
 
 	await commitAll([
@@ -256,8 +269,9 @@ const clearGameRatings = async (seasonId: string, gameId: string): Promise<void>
 		batch => batch.delete(gameRef.collection('tournament').doc('result')),
 		// Back to `scheduled` as well, or the game would be unrated and yet
 		// invisible to the sweep that exists to rate it. The one state this
-		// pair of fields must never be left in together.
-		batch => batch.update(gameRef, { resultFinalisedAt: FieldValue.delete(), status: 'scheduled' }),
+		// pair of fields must never be left in together. A cancelled game stays
+		// cancelled, the sweep has no business rating it.
+		batch => batch.update(gameRef, { resultFinalisedAt: FieldValue.delete(), ...statusAfter(game, 'scheduled') }),
 	]);
 };
 
@@ -298,7 +312,7 @@ export const finaliseGame = async (
 
 		if (!ratings) return 'nothing-to-rate';
 
-		await commitGameRatings(seasonId, gameId, ratings, game.kickoff, at, finalisedBy);
+		await commitGameRatings(seasonId, gameId, ratings, game, at, finalisedBy);
 
 		logger.info('Finalised a game', { seasonId, gameId, players: ratings.changes.length, finalisedBy });
 
@@ -450,8 +464,8 @@ export const replayRatingsFrom = async (
 	const entries = entriesSnap.docs.map(doc => doc.data() as RatingLedgerEntry);
 
 	// From scratch, everybody goes back to unrated rather than to what the
-	// ledger says they carried in, and that has to happen even with an empty
-	// ledger, since a rating left over from before the reset, on no games, is in none of it.
+	// ledger says they carried in. That has to happen even with an empty ledger,
+	// because a rating stored on no games has no entry to be rewound from.
 	let cleared = 0;
 
 	if (fromScratch) cleared = await clearEveryRating();
@@ -492,7 +506,7 @@ export const replayRatingsFrom = async (
 		const ratings = await computeGameRatings(entry.seasonId, entry.gameId, season, entry.finalisedAt);
 
 		if (!ratings) {
-			await clearGameRatings(entry.seasonId, entry.gameId);
+			await clearGameRatings(entry.seasonId, entry.gameId, game);
 			continue;
 		}
 
@@ -504,7 +518,7 @@ export const replayRatingsFrom = async (
 			entry.seasonId,
 			entry.gameId,
 			ratings,
-			game.kickoff,
+			game,
 			entry.finalisedAt,
 			(previous.data() as TournamentResult | undefined)?.finalisedBy ?? null
 		);

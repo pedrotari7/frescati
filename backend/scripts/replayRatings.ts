@@ -68,7 +68,7 @@
 
 import type { Game, RatingLedgerEntry } from '../../shared/types';
 import { counted } from '../../shared/format';
-import { runScript, UsageError } from './lib/script';
+import { rejectUnknownFlags, runScript, UsageError } from './lib/script';
 import type { ScriptContext } from './lib/script';
 
 /** The whole history, which is what a retuned formula needs. */
@@ -146,6 +146,8 @@ const resetFromScratch = async (db: ScriptContext['db'], reset: () => Promise<nu
 };
 
 export const main = async ({ db, dryRun, args, flags }: ScriptContext) => {
+	rejectUnknownFlags(flags, ['--from-scratch']);
+
 	const fromScratch = flags?.has('--from-scratch') ?? false;
 
 	if (fromScratch && args.length > 0) throw new UsageError('--from-scratch replays everything, so it takes no date.');

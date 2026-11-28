@@ -16,10 +16,11 @@
  * It also puts back `status` and `resultFinalisedAt` on every game the backup
  * saved them for, because a result and the marker that says a game is
  * confirmed have to agree. A reset un-confirms a game whose scores were all
- * cleared, and writes `played` over a confirmed game an admin later cancelled;
- * both come back as they were. A game the backup knew nothing of, whose result
- * the restore deletes, is un-confirmed the way a replay clears one, so the
- * hourly sweep rates it afresh off the restored ladder.
+ * cleared, and that comes back as it was. A confirmed game an admin later
+ * cancelled is left cancelled by a reset, so writing its status back changes
+ * nothing. A game the backup knew nothing of, whose result the restore
+ * deletes, is un-confirmed the way a replay clears one, so the hourly sweep
+ * rates it afresh off the restored ladder.
  *
  * Refuses a file from another project, and, without `--force`, a ledger that
  * has moved on since the backup: an entry the backup does not have, or one
@@ -55,7 +56,7 @@ import {
 	sameCounts,
 } from './lib/ratingSnapshot';
 import type { GameState, RatingSnapshot } from './lib/ratingSnapshot';
-import { runScript, UsageError } from './lib/script';
+import { rejectUnknownFlags, runScript, UsageError } from './lib/script';
 import type { ScriptContext } from './lib/script';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -254,6 +255,8 @@ const applyPlan = (db: Firestore, snapshot: RatingSnapshot, plan: Plan): Promise
 	]);
 
 export const main = async ({ db, projectId, dryRun, args, flags }: ScriptContext) => {
+	rejectUnknownFlags(flags, ['--force']);
+
 	if (args.length !== 1) throw new UsageError('Name the backup to restore, e.g.  restore-ratings <file> --dry-run');
 
 	const file = resolve(expandHome(args[0]));

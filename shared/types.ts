@@ -25,7 +25,8 @@ export type SeasonStatus = 'draft' | 'active' | 'archived';
  * game reads as finished on the screen whether or not anybody scored it.
  *
  * Which is why a replay that finds every score cleared puts the status back to
- * `scheduled`: the game is owed a rating again.
+ * `scheduled`: the game is owed a rating again. Neither write touches a
+ * `cancelled` game, an admin's cancellation outlasts any replay.
  */
 export type GameStatus = 'scheduled' | 'cancelled' | 'played';
 export type ResponseStatus = 'in' | 'out';
