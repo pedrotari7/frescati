@@ -1,5 +1,5 @@
 import * as finalise from '../src/lib/finalise';
-import { getSeason } from '../src/lib/data';
+import * as data from '../src/lib/data';
 import { finaliseDueTournaments, finaliseTournament, onMatchWrite } from '../src/finaliseTournament';
 import {
 	callRequest,
@@ -176,7 +176,7 @@ describe('finaliseTournament', () => {
 		await writeUser('p1', { rating });
 		await writeGameMatches([[2, 1]]);
 
-		const season = (await getSeason(SEASON_ID))!;
+		const season = (await data.getSeason(SEASON_ID))!;
 		const at = new Date().toISOString();
 		const inputs = await finalise.loadRatedGame(SEASON_ID, GAME_ID, season);
 		const ladder = new Map([['p1', rating]]);
@@ -382,5 +382,150 @@ describe('onMatchWrite', () => {
 		// Each player moved exactly one game's worth, not three.
 		for (const uid of TEAM_A) expect((await readUser(uid))?.rating).toMatchObject({ elo: elo(-WON_3_0), games: 1 });
 		for (const uid of TEAM_B) expect((await readUser(uid))?.rating).toMatchObject({ elo: elo(WON_3_0), games: 1 });
+	});
+});
+
+describe('resetRatingsFromScratch', () => {
+	const KICKOFF = '2026-09-01T17:00:00.000Z';
+	const NEXT_KICKOFF = '2026-09-08T17:00:00.000Z';
+	const EVERYBODY = [...TEAM_A, ...TEAM_B];
+
+	/**
+	 * Two games in a row, the second reshuffled, so where anybody ends up
+	 * depends on what the first one left them on.
+	 */
+	const writeTwoGames = async (): Promise<void> => {
+		await writeSeason(SEASON_ID, { memberUids: EVERYBODY, adminUids: [ADMIN] });
+
+		await writeGame(SEASON_ID, 'game-1', { kickoff: KICKOFF });
+		await writeTeams(SEASON_ID, 'game-1', [TEAM_A, TEAM_B]);
+		await writeMatch(SEASON_ID, 'game-1', { order: 0, teamA: 0, teamB: 1, scoreA: 2, scoreB: 1 });
+
+		await writeGame(SEASON_ID, 'game-2', { kickoff: NEXT_KICKOFF });
+		await writeTeams(SEASON_ID, 'game-2', [
+			['p1', 'p5', 'p2', 'p6'],
+			['p3', 'p7', 'p4', 'p8'],
+		]);
+		await writeMatch(SEASON_ID, 'game-2', { order: 0, teamA: 0, teamB: 1, scoreA: 0, scoreB: 4 });
+	};
+
+	const confirmTwoGames = async (): Promise<void> => {
+		for (const gameId of ['game-1', 'game-2']) {
+			await finaliseTournament.run(callRequest({ seasonId: SEASON_ID, gameId }, { uid: ADMIN }));
+		}
+	};
+
+	/** Where everybody stands, without the timestamp, which says when a game was confirmed. */
+	const readLadder = async () =>
+		Object.fromEntries(
+			await Promise.all(
+				EVERYBODY.map(async uid => {
+					const rating = (await readUser(uid))?.rating;
+
+					return [uid, rating && { elo: rating.elo, games: rating.games }];
+				})
+			)
+		);
+
+	/** What the two games come to for a group that arrived with no ratings at all. */
+	const controlLadder = async () => {
+		await writeTwoGames();
+		await confirmTwoGames();
+
+		const ladder = await readLadder();
+
+		await clearFirestore();
+
+		return ladder;
+	};
+
+	/**
+	 * The same two games confirmed on top of three different ways of arriving:
+	 * a starting rating an admin set, nothing at all, and a starting rating the
+	 * ledger recorded as `before` on the first game.
+	 */
+	const confirmOnStartingRatings = async (): Promise<void> => {
+		await writeTwoGames();
+		await writeUser('p1', { rating: { elo: 1200, games: 0, updatedAt: hoursFromNow(-48) } });
+		await writeUser('p5', { rating: { elo: 900, games: 0, updatedAt: hoursFromNow(-48) } });
+		await confirmTwoGames();
+	};
+
+	const readCollection = async (path: string) =>
+		Object.fromEntries((await getDb().collection(path).get()).docs.map(doc => [doc.id, doc.data()]));
+
+	it('starts everybody at 50 whatever they started on', async () => {
+		const control = await controlLadder();
+
+		await confirmOnStartingRatings();
+		expect((await readRatingLedger('game-1'))?.before.p5).toMatchObject({ elo: 900, games: 0 });
+		expect(await readLadder()).not.toEqual(control);
+
+		expect(await finalise.resetRatingsFromScratch()).toBe(2);
+
+		expect(await readLadder()).toEqual(control);
+	});
+
+	it('clears a starting rating nobody has played on', async () => {
+		await writeUser('p9', { rating: { elo: 1300, games: 0, updatedAt: hoursFromNow(-48) } });
+
+		expect(await finalise.resetRatingsFromScratch()).toBe(0);
+
+		const user = await readUser('p9');
+		expect(user).toBeDefined();
+		expect(user).not.toHaveProperty('rating');
+	});
+
+	it('clears a rating the ledger cannot account for', async () => {
+		await confirmOnStartingRatings();
+		await writeUser('p9', { rating: { elo: 1300, games: 4, updatedAt: hoursFromNow(-48) } });
+
+		await finalise.resetRatingsFromScratch();
+
+		expect(await readUser('p9')).not.toHaveProperty('rating');
+	});
+
+	it('lands on the same ladder run twice, and a plain replay moves nothing', async () => {
+		await confirmOnStartingRatings();
+		await finalise.resetRatingsFromScratch();
+
+		const users = await readCollection('users');
+		const ledger = await readCollection('ratingLedger');
+
+		await finalise.resetRatingsFromScratch();
+		expect(await readCollection('users')).toEqual(users);
+		expect(await readCollection('ratingLedger')).toEqual(ledger);
+
+		await finalise.requestRatingReplay(0);
+		expect(await readCollection('users')).toEqual(users);
+		expect(await readCollection('ratingLedger')).toEqual(ledger);
+	});
+
+	// The request arrives once the reset holds the lease, from inside its forward
+	// pass, so it defers and leaves a floor. The reset has to drain it before it
+	// lets go, or a correction made during it would never be applied.
+	it('drains a replay requested while it runs, from the new numbers', async () => {
+		const control = await controlLadder();
+		await confirmOnStartingRatings();
+
+		const getSeason = data.getSeason;
+		let deferred: number | undefined;
+
+		vi.spyOn(data, 'getSeason').mockImplementationOnce(async seasonId => {
+			deferred = await finalise.requestRatingReplay(Date.parse(KICKOFF));
+
+			return getSeason(seasonId);
+		});
+
+		// Both games from scratch, then both again for the floor it found.
+		expect(await finalise.resetRatingsFromScratch()).toBe(4);
+		expect(deferred).toBe(0);
+
+		expect((await getDb().doc('meta/ladder').get()).get('pendingFrom')).toBeUndefined();
+		expect(await readLadder()).toEqual(control);
+	});
+
+	it('refuses a scratch replay from anywhere but the start', async () => {
+		await expect(finalise.replayRatingsFrom(5, { fromScratch: true })).rejects.toThrow();
 	});
 });
