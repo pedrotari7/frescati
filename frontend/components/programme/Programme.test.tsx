@@ -78,7 +78,7 @@ describe('Programme', () => {
 		mock.programme = {
 			...empty,
 			pool: ['ana'],
-			form: [{ uid: 'ana', results: ['W'] }],
+			form: [{ uid: 'ana', results: [{ result: 'W', place: 1, teams: 2 }] }],
 			storylines: [{ kind: 'debut', uid: 'ana' }],
 		};
 		render(<Programme seasonId='s' gameId='g' />);

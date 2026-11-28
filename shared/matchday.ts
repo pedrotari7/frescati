@@ -164,10 +164,21 @@ export const getTeamOdds = (
 
 export type FormResult = 'W' | 'D' | 'L';
 
+/**
+ * One game on a form line: how it reads, and where their team finished out of
+ * how many, which is what tells second of three from last of four.
+ */
+export interface FormMark {
+	result: FormResult;
+	/** 1-indexed, shared on a tie. */
+	place: number;
+	teams: number;
+}
+
 export interface FormLine {
 	uid: string;
 	/** Oldest first, at most `FORM_LENGTH`. Empty for somebody who has never played. */
-	results: FormResult[];
+	results: FormMark[];
 }
 
 /**
@@ -203,9 +214,62 @@ export const getResults = (entries: RatingLedgerEntry[], uid: string): FormResul
 	});
 };
 
-/** Everybody's last few results, the way `getResults` reads them. */
+/**
+ * How many teams played. The team map says so outright; an old entry without
+ * one can only say how many places there were, which is a floor.
+ */
+const teamCount = (entry: RatingLedgerEntry): number =>
+	entry.teams ? new Set(Object.values(entry.teams)).size : Math.max(...Object.values(entry.positions)) + 1;
+
+const getMarks = (entries: RatingLedgerEntry[], uid: string): FormMark[] => {
+	const byGame = new Map(entries.map(entry => [entry.gameId, entry]));
+	const results = getResults(entries, uid);
+
+	return getPlayerGames(entries, uid).map((game, index) => ({
+		result: results[index],
+		place: game.position + 1,
+		teams: teamCount(byGame.get(game.gameId)!),
+	}));
+};
+
+const FORM_POINTS: Record<FormResult, number> = { W: 3, D: 1, L: 0 };
+
+const formPoints = (marks: FormMark[]): number => marks.reduce((sum, mark) => sum + FORM_POINTS[mark.result], 0);
+
+/** One game's weight in a tie-break: a win, a draw, then second above third above fourth. */
+const markValue = (mark: FormMark | undefined): number => {
+	if (!mark) return -Infinity;
+
+	return mark.result === 'L' ? -mark.place : FORM_POINTS[mark.result];
+};
+
+/**
+ * Which of two lines is in better form: more points, then the better result
+ * counting back from the latest. A line that runs out first, a debut most of
+ * all, is the worse one. Zero for a full tie.
+ */
+const compareForm = (a: FormMark[], b: FormMark[]): number => {
+	const byPoints = formPoints(b) - formPoints(a);
+	if (byPoints !== 0) return byPoints;
+
+	for (let back = 1; back <= Math.max(a.length, b.length); back++) {
+		const diff = markValue(b[b.length - back]) - markValue(a[a.length - back]);
+		if (diff !== 0) return diff;
+	}
+
+	return 0;
+};
+
+/**
+ * Everybody's last few results, the way `getResults` reads them, in form
+ * first: a win three points and a draw one, the better latest result breaking
+ * a tie, second place counting above third there, and a debut at the bottom. A full tie keeps the order `uids` came in,
+ * so a caller that wants names to settle it passes them sorted by name.
+ */
 export const getForm = (entries: RatingLedgerEntry[], uids: string[]): FormLine[] =>
-	uids.map(uid => ({ uid, results: getResults(entries, uid).slice(-FORM_LENGTH) }));
+	uids
+		.map(uid => ({ uid, results: getMarks(entries, uid).slice(-FORM_LENGTH) }))
+		.sort((a, b) => compareForm(a.results, b.results));
 
 export interface Rivalry {
 	/** The pair, `a` before `b` by uid so the same two always read the same way round. */

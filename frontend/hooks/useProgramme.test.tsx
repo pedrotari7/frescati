@@ -13,6 +13,7 @@ const mocks = {
 	responses: [] as GameResponse[],
 	teams: null as TournamentTeams | null,
 	ledgerEnabled: [] as boolean[],
+	usersByUid: new Map<string, { displayName: string }>(),
 };
 
 vi.mock('../components/SeasonProvider', () => ({
@@ -21,7 +22,7 @@ vi.mock('../components/SeasonProvider', () => ({
 vi.mock('./useData', () => ({
 	useResponses: () => ({ responses: mocks.responses, loading: false, error: null }),
 	useTournamentTeams: () => ({ teams: mocks.teams, loading: false, error: null }),
-	useUsersByUid: () => ({ users: [], usersByUid: new Map(), loading: false, error: null }),
+	useUsersByUid: () => ({ users: [], usersByUid: mocks.usersByUid, loading: false, error: null }),
 	useLedger: (enabled: boolean) => {
 		mocks.ledgerEnabled.push(enabled);
 		return { entries: [], loading: false, error: null, retry: vi.fn() };
@@ -41,9 +42,23 @@ beforeEach(() => {
 	mocks.responses = [];
 	mocks.teams = null;
 	mocks.ledgerEnabled = [];
+	mocks.usersByUid = new Map();
 });
 
 describe('useProgramme', () => {
+	it('lists form by name where nobody has played, rather than by uid', () => {
+		mocks.responses = ['u1', 'u2', 'u3'].map(uid => response(uid, 'in'));
+		mocks.usersByUid = new Map([
+			['u1', { displayName: 'Rui' }],
+			['u2', { displayName: 'Ana' }],
+			['u3', { displayName: 'Maria' }],
+		]);
+
+		const { result } = renderHook(() => useProgramme('s', 'g', true));
+
+		expect(result.current.programme?.form.map(line => line.uid)).toEqual(['u2', 'u3', 'u1']);
+	});
+
 	it('counts confirmed answers of In and nothing else', () => {
 		mocks.responses = [
 			response('in-member', 'in'),
