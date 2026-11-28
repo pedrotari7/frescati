@@ -33,6 +33,8 @@
 		"rate-replay-report": "ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/rateReplayReport.ts",
 		"preview-rating-reset": "ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/previewRatingReset.ts",
 		"replay-ratings": "ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/replayRatings.ts",
+		"backup-ratings": "ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/backupRatings.ts",
+		"restore-ratings": "ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/restoreRatings.ts",
 		"whoami": "ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/whoami.ts",
 		"prune-orphans": "ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/pruneOrphans.ts"
 	},
