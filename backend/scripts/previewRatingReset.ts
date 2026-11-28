@@ -19,7 +19,7 @@
  * somebody it will unrate.
  *
  * Two things are listed under the table. Anomalies are players holding a rating
- * with games played that no ledger entry accounts for, whose rating the reset
+ * with games played that no re-rated ledger entry accounts for, whose rating the reset
  * simply deletes. Skipped is the number of ledger entries whose game or season
  * has been deleted, which the reset retires without rating.
  *
@@ -55,7 +55,7 @@ const displayOf = (rating: PlayerRating | undefined): number | null => (rating ?
 
 export const previewRatingReset = async (
 	db: Firestore
-): Promise<{ rows: ResetRow[]; anomalies: string[]; skipped: number }> => {
+): Promise<{ rows: ResetRow[]; anomalies: string[]; skipped: number; cleared: string[] }> => {
 	// Imported here rather than at the top: the module reaches for a Firestore
 	// handle as it loads, and `runScript` has only just initialised the app.
 	const { loadRatedGame, rateGame } = await import('../src/lib/finalise');
@@ -69,10 +69,9 @@ export const previewRatingReset = async (
 	const ladder = new Map<string, PlayerRating>();
 	const inLedger = new Set<string>();
 	let skipped = 0;
+	const cleared: string[] = [];
 
 	for (const entry of entries) {
-		for (const uid of [...Object.keys(entry.before ?? {}), ...Object.keys(entry.after ?? {})]) inLedger.add(uid);
-
 		const [gameSnap, seasonSnap] = await Promise.all([
 			db.doc(`seasons/${entry.seasonId}/games/${entry.gameId}`).get(),
 			db.doc(`seasons/${entry.seasonId}`).get(),
@@ -88,8 +87,16 @@ export const previewRatingReset = async (
 		const season = { ...seasonSnap.data(), id: seasonSnap.id } as Season;
 		const inputs = await loadRatedGame(entry.seasonId, entry.gameId, season);
 
-		// Nothing to rate: the reset clears the game's ratings and moves nobody.
-		if (!inputs) continue;
+		// Nothing to rate. Nobody's rating moves, but the reset is not idle: it
+		// clears the game's ratings, which deletes the ledger entry and the
+		// result and puts the game back to scheduled. Counted so it is seen.
+		if (!inputs) {
+			cleared.push(`${entry.seasonId}/${entry.gameId}`);
+			continue;
+		}
+
+		// Only entries that are really re-rated count as accounting for a player.
+		for (const uid of [...Object.keys(entry.before ?? {}), ...Object.keys(entry.after ?? {})]) inLedger.add(uid);
 
 		for (const [uid, rating] of Object.entries(rateGame(inputs, uid => ladder.get(uid), entry.finalisedAt).after)) {
 			ladder.set(uid, rating);
@@ -123,14 +130,14 @@ export const previewRatingReset = async (
 		.filter(row => row.now !== null || row.after !== null)
 		.sort((a, b) => (b.diff ?? -Infinity) - (a.diff ?? -Infinity) || a.name.localeCompare(b.name));
 
-	return { rows, anomalies, skipped };
+	return { rows, anomalies, skipped, cleared };
 };
 
 const cell = (value: number | null, signed = false): string =>
 	value === null ? '-' : signed && value > 0 ? `+${value}` : String(value);
 
 export const main = async ({ db }: ScriptContext) => {
-	const { rows, anomalies, skipped } = await previewRatingReset(db);
+	const { rows, anomalies, skipped, cleared } = await previewRatingReset(db);
 
 	const width = Math.max(4, ...rows.map(row => row.name.length));
 	const line = (name: string, ...rest: string[]) =>
@@ -144,6 +151,11 @@ export const main = async ({ db }: ScriptContext) => {
 
 	console.log(`\n${rows.length} players listed. Nothing was written.`);
 	console.log(`${skipped} ledger entries skipped because their game or season has been deleted.`);
+
+	if (cleared.length > 0) {
+		console.log('\nGames the reset will un-confirm, deleting their results and ledger entries:');
+		for (const game of cleared) console.log(`  ${game}`);
+	}
 
 	if (anomalies.length > 0) {
 		console.log('\nRatings the ledger cannot account for, which the reset deletes:');

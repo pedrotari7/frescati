@@ -117,4 +117,32 @@ describe('previewRatingReset', () => {
 		expect(anomalies).toHaveLength(1);
 		expect(anomalies[0]).toContain('p1');
 	});
+
+	it('lists the games the reset will un-confirm, as the reset does', async () => {
+		await writeUser('p1', { displayName: 'One', rating: rating(1100, 1) });
+		await ratedGame('game-1', '2026-09-01T17:00:00.000Z', 2, 1);
+		await ratedGame('game-2', '2026-09-08T17:00:00.000Z', 2, 1);
+		await getDb().collection(`seasons/${SEASON_ID}/games/game-2/matches`).doc('0').delete();
+
+		const { cleared } = await previewRatingReset(getDb());
+
+		expect(cleared).toEqual([`${SEASON_ID}/game-2`]);
+
+		await resetRatingsFromScratch();
+
+		expect((await getDb().doc('ratingLedger/game-2').get()).exists).toBe(false);
+		expect((await getDb().doc('ratingLedger/game-1').get()).exists).toBe(true);
+		expect((await getDb().doc(`seasons/${SEASON_ID}/games/game-2`).get()).get('status')).toBe('scheduled');
+	});
+
+	it('flags a player whose only ledger entry is a deleted game', async () => {
+		await writeUser('p9', { displayName: 'Ghost', rating: rating(1100, 5) });
+		await ledgerEntry('deleted-game', '2026-08-25T17:00:00.000Z', ['p9']);
+
+		const { anomalies, skipped } = await previewRatingReset(getDb());
+
+		expect(skipped).toBe(1);
+		expect(anomalies).toHaveLength(1);
+		expect(anomalies[0]).toContain('p9');
+	});
 });
