@@ -384,6 +384,18 @@ export const requestRatingReplay = async (fromMillis: number): Promise<number> =
 export const drainAbandonedReplays = async (): Promise<number> =>
 	(await readPendingFrom()) === null ? 0 : withDrainedLadderLock(undefined, drainRatingReplays);
 
+/**
+ * Rebuild the whole ladder from nothing, so everybody starts their first game
+ * at 50 whatever they were rated before it.
+ *
+ * Waits for the lease rather than deferring, because a person is running this
+ * and wants to know it happened. Drains before letting go, so a correction that
+ * arrived meanwhile is replayed from the new numbers rather than left for the
+ * next one. `null` when the lease never came free.
+ */
+export const resetRatingsFromScratch = async (): Promise<number | null> =>
+	withLadderLock(async () => (await replayRatingsFrom(0, { fromScratch: true })) + (await drainRatingReplays()));
+
 /** Replay whatever floor is outstanding, until none is. Assumes the lock is held. */
 const drainRatingReplays = async (): Promise<number> => {
 	let replayed = 0;
@@ -413,12 +425,22 @@ const drainRatingReplays = async (): Promise<number> => {
  * one: the rewind needs the entry to still be there to be exact, so nothing may
  * remove it beforehand.
  *
+ * `fromScratch` swaps the rewind for taking the rating off every profile, so
+ * the first game anybody played rates them at 50 whatever they were rated
+ * before it. Only from 0: a scratch replay of a window would throw away
+ * everything before the window as well.
+ *
  * **Does no locking of its own.** Between the rewind and the end of the replay
  * the ladder is deliberately in a state nobody should read or write, so callers
  * go through `requestRatingReplay`; this is left exported for the tests, which
  * exercise the replay itself rather than who is allowed to start one.
  */
-export const replayRatingsFrom = async (fromMillis: number): Promise<number> => {
+export const replayRatingsFrom = async (
+	fromMillis: number,
+	{ fromScratch = false }: { fromScratch?: boolean } = {}
+): Promise<number> => {
+	if (fromScratch && fromMillis !== 0) throw new Error(`A replay from scratch starts at 0, not ${fromMillis}`);
+
 	const entriesSnap = await db
 		.collection('ratingLedger')
 		.where('kickoffMillis', '>=', fromMillis)
@@ -427,18 +449,14 @@ export const replayRatingsFrom = async (fromMillis: number): Promise<number> => 
 
 	const entries = entriesSnap.docs.map(doc => doc.data() as RatingLedgerEntry);
 
-	if (entries.length === 0) return 0;
+	// From scratch, everybody goes back to unrated rather than to what the
+	// ledger says they carried in, and that has to happen even with an empty
+	// ledger, since a starting rating nobody has played on is in none of it.
+	let cleared = 0;
 
-	await commitAll(
-		[...entries].reverse().flatMap(entry =>
-			Object.entries(entry.before).map(([uid, rating]) => (batch: WriteBatch) => {
-				// A player who carried no rating into the game had none at all,
-				// so the field goes rather than being restored to a stand-in
-				// that would read as a real, settled rating.
-				batch.set(db.doc(`users/${uid}`), { rating: rating ?? FieldValue.delete() }, { merge: true });
-			})
-		)
-	);
+	if (fromScratch) cleared = await clearEveryRating();
+	else if (entries.length === 0) return 0;
+	else await rewindLedger(entries);
 
 	let replayed = 0;
 	let retired = 0;
@@ -493,7 +511,43 @@ export const replayRatingsFrom = async (fromMillis: number): Promise<number> => 
 		replayed++;
 	}
 
-	logger.info('Replayed ratings', { fromMillis, entries: entries.length, replayed, retired });
+	if (fromScratch) {
+		logger.info('Reset the ladder from scratch', { cleared, entries: entries.length, replayed, retired });
+	} else {
+		logger.info('Replayed ratings', { fromMillis, entries: entries.length, replayed, retired });
+	}
 
 	return replayed;
+};
+
+/**
+ * Put everybody back to where they were before the earliest of `entries`.
+ *
+ * Latest-first, so each restore lands on the state its entry was applied to.
+ */
+const rewindLedger = (entries: RatingLedgerEntry[]): Promise<void> =>
+	commitAll(
+		[...entries].reverse().flatMap(entry =>
+			Object.entries(entry.before).map(([uid, rating]) => (batch: WriteBatch) => {
+				// A player who carried no rating into the game had none at all,
+				// so the field goes rather than being restored to a stand-in
+				// that would read as a real, settled rating.
+				batch.set(db.doc(`users/${uid}`), { rating: rating ?? FieldValue.delete() }, { merge: true });
+			})
+		)
+	);
+
+/**
+ * Take the rating off every profile that has one, and say how many that was.
+ *
+ * Every profile rather than every player the ledger names, because a starting
+ * rating an admin set, or one left behind by a game since deleted, has no entry
+ * to find it by. The whole collection in one read, the group is small.
+ */
+const clearEveryRating = async (): Promise<number> => {
+	const rated = (await db.collection('users').get()).docs.filter(doc => doc.get('rating') !== undefined);
+
+	await commitAll(rated.map(doc => (batch: WriteBatch) => batch.update(doc.ref, { rating: FieldValue.delete() })));
+
+	return rated.length;
 };
