@@ -37,12 +37,24 @@
  * showing somebody a number that never existed. It is a few seconds of work for
  * a group with years of history. Run it, then look at the table.
  *
+ * **`--from-scratch` is the production reset to 50.** It ignores the ledger's
+ * `before` and every stored rating, clears them all, and re-rates every game
+ * with nobody carrying anything in, then re-picks the lineups of games still to
+ * be played, in this process, because a script has no task queue to hand them
+ * to. Confirmed and hand-edited lineups are left as they are. A date makes no
+ * sense with it and is refused. If it stops partway, run it again: a plain
+ * replay would bring the old starting ratings back for some players. The ladder
+ * lease (`LEASE_MS` in `src/lib/ladderLock.ts`) has to outlast the run. Today's
+ * ledger re-rates in seconds, so it does, but a ledger that grew enough to take
+ * minutes would need the lease lengthened first.
+ *
  * `rate-replay-report` is how to see what it will do before doing it, and how to
  * check afterwards that it landed: once this has been, that report's "as rated"
  * column agrees with the K the code ships.
  *
  * Usage:
  *   pnpm --filter backend replay-ratings
+ *   pnpm --filter backend replay-ratings --from-scratch   # everybody back to 50
  *   pnpm --filter backend replay-ratings --dry-run
  *   pnpm --filter backend replay-ratings 2026-01-01     # from a date, not the start
  *
@@ -54,7 +66,7 @@
  *   2. GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json
  */
 
-import type { RatingLedgerEntry } from '../../shared/types';
+import type { Game, RatingLedgerEntry } from '../../shared/types';
 import { counted } from '../../shared/format';
 import { runScript, UsageError } from './lib/script';
 import type { ScriptContext } from './lib/script';
@@ -73,7 +85,71 @@ const parseFrom = (args: string[]): number => {
 	return from;
 };
 
-export const main = async ({ db, dryRun, args }: ScriptContext) => {
+const RESET_FAILURE =
+	'The reset stopped partway. Run replay-ratings --from-scratch again; a plain replay will not repair it.';
+
+/**
+ * Re-pick every lineup still to be played, in this process. `runTeamRebuild`
+ * without `force` already leaves a confirmed game and a hand-edited lineup
+ * alone, so the filter here only saves bumping a generation that nothing will
+ * use.
+ */
+const repickUpcomingLineups = async (db: ScriptContext['db']): Promise<number> => {
+	const { runTeamRebuild } = await import('../src/lib/rebuild');
+	const { bumpTeamsGeneration } = await import('../src/lib/teams');
+
+	// Season by season rather than one collection-group query, which would need
+	// an index nothing else asks for.
+	const now = Date.now();
+	let repicked = 0;
+
+	for (const season of (await db.collection('seasons').select().get()).docs) {
+		const games = await season.ref.collection('games').where('kickoffMillis', '>', now).get();
+
+		for (const doc of games.docs) {
+			const game = doc.data() as Game;
+
+			if (game.status === 'cancelled' || game.resultFinalisedAt) continue;
+
+			const generation = await bumpTeamsGeneration(season.id, doc.id);
+
+			if (generation === null) continue;
+
+			await runTeamRebuild({ seasonId: season.id, gameId: doc.id, generation });
+			repicked++;
+		}
+	}
+
+	return repicked;
+};
+
+const resetFromScratch = async (db: ScriptContext['db'], reset: () => Promise<number | null>) => {
+	let replayed: number | null;
+
+	try {
+		replayed = await reset();
+	} catch (error) {
+		console.error(RESET_FAILURE);
+		throw error;
+	}
+
+	if (replayed === null) {
+		console.log('The ladder is busy, try again in a minute.');
+		return;
+	}
+
+	console.log(`\nDone. ${counted(replayed, 'game')} re-rated from 50.`);
+
+	const repicked = await repickUpcomingLineups(db);
+
+	console.log(`${counted(repicked, 'upcoming game')} re-picked, a hand-edited lineup excepted.`);
+};
+
+export const main = async ({ db, dryRun, args, flags }: ScriptContext) => {
+	const fromScratch = flags?.has('--from-scratch') ?? false;
+
+	if (fromScratch && args.length > 0) throw new UsageError('--from-scratch replays everything, so it takes no date.');
+
 	const from = parseFrom(args);
 
 	const entriesSnap = await db
@@ -87,16 +163,21 @@ export const main = async ({ db, dryRun, args }: ScriptContext) => {
 
 	console.log(`${counted(entries.length, 'rated game')} to replay: ${scope}.`);
 
-	if (entries.length === 0) {
+	// A reset still has stored ratings to clear when nothing was ever rated.
+	if (entries.length === 0 && !fromScratch) {
 		console.log('Nothing to do.');
 		return;
 	}
 
-	const [first, last] = [entries[0], entries[entries.length - 1]];
-	const players = new Set(entries.flatMap(entry => Object.keys(entry.before ?? {})));
+	if (entries.length > 0) {
+		const [first, last] = [entries[0], entries[entries.length - 1]];
+		const players = new Set(entries.flatMap(entry => Object.keys(entry.before ?? {})));
 
-	console.log(`  ${first.kickoff.slice(0, 10)} to ${last.kickoff.slice(0, 10)}`);
-	console.log(`  ${counted(players.size, 'player')} whose rating this rewrites`);
+		console.log(`  ${first.kickoff.slice(0, 10)} to ${last.kickoff.slice(0, 10)}`);
+		console.log(`  ${counted(players.size, 'player')} whose rating this rewrites`);
+	}
+
+	if (fromScratch) console.log('  and clears every stored rating first');
 
 	if (dryRun) {
 		console.log('\nDry run, nothing written.');
@@ -106,9 +187,14 @@ export const main = async ({ db, dryRun, args }: ScriptContext) => {
 	// Imported here rather than at the top: the module reaches for a Firestore
 	// handle as it loads, and `runScript` has only just initialised the app. The
 	// seeder takes the same care for the same reason.
-	const { requestRatingReplay } = await import('../src/lib/finalise');
+	const finalise = await import('../src/lib/finalise');
 
-	const replayed = await requestRatingReplay(from);
+	if (fromScratch) {
+		await resetFromScratch(db, finalise.resetRatingsFromScratch);
+		return;
+	}
+
+	const replayed = await finalise.requestRatingReplay(from);
 
 	// A count of this run's own work, which can come out *higher* than the games
 	// listed above if a correction landed while it ran and it drained that too.
