@@ -205,6 +205,26 @@ describe('the collection-group read of the games one player follows', () => {
 	});
 });
 
+describe('the collection-group read of what one player owes', () => {
+	/**
+	 * `subscribeToMySeasonDebts` asks every season at once for the signed-in
+	 * player's debtor marks, so a season's home can name money still owed to a
+	 * different one. The same declaration the answers and the bells need, and the
+	 * same silent failure without it: the emulator serves the query, production
+	 * refuses it, and the notice never appears.
+	 */
+	const override = () =>
+		config.fieldOverrides.find(entry => entry.collectionGroup === 'debtors' && entry.fieldPath === 'uid');
+
+	it('is indexed across every season', () => {
+		expect(override()?.indexes).toContainEqual({ order: 'ASCENDING', queryScope: 'COLLECTION_GROUP' });
+	});
+
+	it('leaves the automatic index within one season where it was', () => {
+		expect(override()?.indexes).toContainEqual({ order: 'ASCENDING', queryScope: 'COLLECTION' });
+	});
+});
+
 describe("a player's record", () => {
 	/**
 	 * `/u/[uid]` is aggregated from the rating ledger by querying

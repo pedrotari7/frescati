@@ -22,6 +22,7 @@ import GameRow from '../../../../components/GameRow';
 import type { DebtLock } from '../../../../components/RespondControl';
 import MotmVoteCallout from '../../../../components/MotmVoteCallout';
 import SeasonDebtNotice from '../../../../components/SeasonDebtNotice';
+import OtherSeasonDebts from '../../../../components/OtherSeasonDebts';
 import SignupCard from '../../../../components/SignupCard';
 import SignupQuestions from '../../../../components/SignupQuestions';
 import WhosJoining from '../../../../components/WhosJoining';
@@ -215,6 +216,10 @@ const DraftHome = ({ season, games, answering }: { season: Season; games: Game[]
 					/>
 				)}
 
+				{/* Under the question rather than above it: this season is asking
+				    something, and an older one's debt is a reminder beside it. */}
+				<OtherSeasonDebts skip={season.id} />
+
 				<WhosJoining signups={signups} usersByUid={usersByUid} />
 
 				<section>
@@ -303,6 +308,10 @@ const SeasonHomePage = () => {
 					    collects nothing and takes away what somebody needs in order
 					    to decide whether paying is worth it. */}
 					<ViewerDebtNotice debt={debt} season={season} games={games} />
+
+					{/* Beside this season's own debt, because once the next season is
+					    under way nobody opens the last one's books again. */}
+					<OtherSeasonDebts skip={seasonId} />
 
 					<NextUp
 						next={next}

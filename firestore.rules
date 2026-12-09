@@ -1129,11 +1129,28 @@ service cloud.firestore {
                  || (isSeasonAdmin(seasonId) && request.resource.data.get('answeredBy', null) == request.auth.uid);
         }
 
+        // Owes nothing to the season this one was copied from. Gates saying
+        // yes, and only that, the way `settledUp` gates an In: a no is always
+        // open. Only the season it was copied from, because that is a path a
+        // rule can spell, and it is the season somebody is most likely to have
+        // walked away from owing. Admins pass, as they do at the In lock: the
+        // old season usually collected to their own Swish number, and an admin
+        // answering for somebody has decided to.
+        function settledLastSeason() {
+          let from = seasonData(seasonId).get('copiedFrom', null);
+
+          return request.resource.data.status != 'yes'
+                 || from == null
+                 || isSeasonAdmin(seasonId)
+                 || !exists(/databases/$(database)/documents/seasons/$(from)/debtors/$(uid));
+        }
+
         allow read: if isSignedIn();
 
         allow create, update: if isSigningUp(seasonId)
                               && signupShapeOk()
-                              && answeredByOk();
+                              && answeredByOk()
+                              && settledLastSeason();
 
         allow delete: if isSigningUp(seasonId)
                       && (isSelf(uid) || isSeasonAdmin(seasonId));
@@ -1472,6 +1489,16 @@ service cloud.firestore {
     // own following and nobody else's. Listing who is following one game stays
     // impossible, app admins included. That is `getGameWatchers`' job.
     match /{path=**}/watchers/{uid} {
+      allow read: if isSignedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    // The same again for what you owe, so a season's home can tell somebody
+    // about money still owed to a different season. The lock is per season, and
+    // once the next one is under way nobody opens the old one's books, so a debt
+    // left there went unseen. Your own marks and nobody else's, by the field
+    // for the reason given above: the list of who owes stays with the squad
+    // that owns it, through the nested rule.
+    match /{path=**}/debtors/{uid} {
       allow read: if isSignedIn() && resource.data.uid == request.auth.uid;
     }
 

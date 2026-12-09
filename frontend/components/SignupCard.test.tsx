@@ -14,6 +14,14 @@ vi.mock('./Toast', () => ({
 	useToast: () => ({ notify: vi.fn(), warn: vi.fn() }),
 }));
 
+const debts: { seasonId: string; outstanding: number }[] = [];
+
+vi.mock('../hooks/useData', () => ({
+	useMySeasonDebts: () => ({ debts }),
+	useSeasons: () => ({ seasons: [{ id: 'last', name: 'Autumn 2026' }] }),
+}));
+vi.mock('../lib/auth', () => ({ useAuth: () => ({ user: { uid: 'me' } }) }));
+
 const season = (overrides: Partial<Season> = {}) =>
 	({
 		id: 'next',
@@ -39,7 +47,33 @@ const draw = (props: { season?: Season; signup?: Signup; yesCount?: number } = {
 	);
 
 describe('SignupCard', () => {
-	beforeEach(() => vi.clearAllMocks());
+	beforeEach(() => {
+		vi.clearAllMocks();
+		debts.splice(0, debts.length);
+	});
+
+	// The rule refuses the yes, so the card holds Join rather than letting it be
+	// pressed and fail, and says where to pay.
+	it('holds Join while the season it was copied from is owed, and leaves Not this time open', () => {
+		debts.push({ seasonId: 'last', outstanding: 350 });
+		draw({ season: season({ copiedFrom: 'last', adminUids: ['admin'] }) });
+
+		expect(screen.getByRole('button', { name: 'Join' })).toBeDisabled();
+		expect(screen.getByRole('button', { name: 'Not this time' })).toBeEnabled();
+		expect(screen.getByText(/You still owe Autumn 2026 350 kr/)).toBeInTheDocument();
+		expect(screen.getByRole('link', { name: /Pay Autumn 2026/ })).toHaveAttribute('href', '/s/last/finances');
+	});
+
+	it('leaves Join open for a debt to some other season, and for an admin of this one', () => {
+		debts.push({ seasonId: 'older', outstanding: 70 });
+		const { unmount } = draw({ season: season({ copiedFrom: 'last', adminUids: ['admin'] }) });
+		expect(screen.getByRole('button', { name: 'Join' })).toBeEnabled();
+		unmount();
+
+		debts.splice(0, debts.length, { seasonId: 'last', outstanding: 350 });
+		draw({ season: season({ copiedFrom: 'last', adminUids: ['me'] }) });
+		expect(screen.getByRole('button', { name: 'Join' })).toBeEnabled();
+	});
 
 	it('asks with both buttons when there is no answer yet, and Join says yes', async () => {
 		mockSetSignup.mockResolvedValue(undefined);

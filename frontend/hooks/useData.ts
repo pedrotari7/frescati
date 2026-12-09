@@ -24,7 +24,14 @@ import { subscribeToResponses } from '../lib/db/responses';
 import { subscribeToKit } from '../lib/db/kit';
 import { subscribeToSignups } from '../lib/db/signups';
 import type { SeenSignup } from '../lib/db/signups';
-import { subscribeToDebtors, subscribeToDues, subscribeToExpenses, subscribeToMyDues } from '../lib/db/finances';
+import {
+	subscribeToDebtors,
+	subscribeToDues,
+	subscribeToExpenses,
+	subscribeToMyDues,
+	subscribeToMySeasonDebts,
+} from '../lib/db/finances';
+import type { SeasonDebt } from '../lib/db/finances';
 import {
 	subscribeToMatches,
 	subscribeToPlayerLedger,
@@ -52,6 +59,7 @@ const NO_DUES: Due[] = [];
 const NO_DEBTORS: Debtor[] = [];
 const NO_EXPENSES: Expense[] = [];
 const NO_RECEIPTS: Receipt[] = [];
+const NO_SEASON_DEBTS: SeasonDebt[] = [];
 
 export const useSeasons = () => {
 	const { data, loading, error } = useFirestoreSubscription<Season[]>(
@@ -200,6 +208,18 @@ export const useDebtors = (seasonId: string | null, squad: boolean) => {
 	);
 
 	return { debtors: data, loading, error };
+};
+
+/** Every season the player still owes money to, whichever season is open. */
+export const useMySeasonDebts = (uid: string | null) => {
+	const { data, loading } = useFirestoreSubscription<SeasonDebt[]>(
+		NO_SEASON_DEBTS,
+		uid ? (onChange, onError) => subscribeToMySeasonDebts(uid, onChange, onError) : null,
+		[uid],
+		'seasonDebts'
+	);
+
+	return { debts: data, loading };
 };
 
 export const useExpenses = (seasonId: string | null) => {
