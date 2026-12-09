@@ -39,6 +39,7 @@ const PageShell = ({
 	backHref,
 	navItems,
 	adminHref,
+	switchFrom,
 	children,
 }: {
 	title: string;
@@ -46,6 +47,7 @@ const PageShell = ({
 	backHref?: string;
 	navItems?: NavItem[];
 	adminHref?: string;
+	switchFrom?: string;
 	children: ReactNode;
 }) => {
 	const tabs = navItems ?? [];
@@ -53,7 +55,14 @@ const PageShell = ({
 
 	return (
 		<div {...stylex.props(styles.root)}>
-			<TopBar title={title} subtitle={subtitle} backHref={backHref} navItems={tabs} adminHref={adminHref} />
+			<TopBar
+				title={title}
+				subtitle={subtitle}
+				backHref={backHref}
+				navItems={tabs}
+				adminHref={adminHref}
+				switchFrom={switchFrom}
+			/>
 
 			<main {...stylex.props(utils.ptSafe, styles.main, tabs.length === 0 && styles.mainNoTabs)}>
 				{/* Every screen fades in under bars that stay put. Opacity alone,
