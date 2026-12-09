@@ -1,7 +1,7 @@
 import { civilDayNumber, zonedCivilDate } from './datetime';
 import type { PlannedDue } from './finances';
 import { dueId, entryShare, feesFor } from './finances';
-import type { KitItem, Season, Signup } from './types';
+import type { KitItem, Season, Signup, SignupReply, SignupStatus } from './types';
 
 /** What confirming a season will write, worked out before anything is written. */
 export interface ConfirmationPlan {
@@ -70,6 +70,18 @@ export const planConfirmation = (
 			updatedBy: confirmerUid,
 		})),
 	};
+};
+
+/**
+ * What a write to somebody's sign-up said, or `null` when it said nothing new.
+ *
+ * `setSignup` rewrites the whole document, so pressing Join twice arrives as a
+ * write with the same status on both sides. Only a moved status is an answer.
+ */
+export const signupReplyOf = (before?: SignupStatus, after?: SignupStatus): SignupReply | null => {
+	if (before === after) return null;
+
+	return after ?? 'withdrawn';
 };
 
 const REMINDER_EVERY_DAYS = 3;

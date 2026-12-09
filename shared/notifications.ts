@@ -1,4 +1,4 @@
-import type { AvailabilityChange, NotificationPrefs } from './types';
+import type { AvailabilityChange, NotificationPrefs, SignupReply } from './types';
 import { MOTM_VOTING_HOURS } from './motm';
 import { counted, formatSek } from './format';
 import { toLocal } from './swish';
@@ -59,9 +59,9 @@ export const GAME_NOTIFICATIONS: GameNotification[] = [
  * Notifications about the app itself rather than about one game. These go to
  * app admins only, because there is nobody else they would mean anything to.
  */
-export type AppNotification = 'newPlayer';
+export type AppNotification = 'newPlayer' | 'signupReply';
 
-const APP_NOTIFICATIONS: AppNotification[] = ['newPlayer'];
+const APP_NOTIFICATIONS: AppNotification[] = ['newPlayer', 'signupReply'];
 
 /**
  * Notifications about a season's books rather than about one of its games.
@@ -155,6 +155,7 @@ export const NOTIFICATION_PREF: Record<AnyNotification, keyof NotificationPrefs 
 	kickoffMoved: 'gameChanges',
 	reminder: 'reminders',
 	newPlayer: 'newPlayers',
+	signupReply: 'signupReplies',
 	motm: 'motm',
 	// The answer shares the question's switch rather than earning one of its own.
 	// A kind needs a switch when it goes to a standing audience, which this does.
@@ -207,8 +208,8 @@ export const NOTIFICATION_PREF: Record<AnyNotification, keyof NotificationPrefs 
 /**
  * Which switches on a profile mean anything for this person.
  *
- * `newPlayers` only ever goes to app admins, so for everybody else it is a
- * setting with nothing behind it. Counting it would report a player as partly
+ * `newPlayers` and `signupReplies` only ever go to app admins, so for everybody
+ * else they are settings with nothing behind them. Counting it would report a player as partly
  * muted for turning off something they were never going to get.
  *
  * `emailFallback` is deliberately absent: it picks a channel rather than a kind,
@@ -216,7 +217,9 @@ export const NOTIFICATION_PREF: Record<AnyNotification, keyof NotificationPrefs 
  * partly muted.
  */
 export const relevantPrefs = (isAppAdmin: boolean): (keyof NotificationPrefs)[] =>
-	isAppAdmin ? ['reminders', 'gameChanges', 'motm', 'newPlayers'] : ['reminders', 'gameChanges', 'motm'];
+	isAppAdmin
+		? ['reminders', 'gameChanges', 'motm', 'newPlayers', 'signupReplies']
+		: ['reminders', 'gameChanges', 'motm'];
 
 /**
  * Why nothing is arriving, for the three reasons that aren't a bug.
@@ -287,7 +290,7 @@ export const getReachLevel = ({ reach, byEmail }: { reach: PushReach; byEmail: b
 };
 
 /**
- * Exactly the five switches, whatever came in.
+ * Exactly the six switches, whatever came in.
  *
  * Every writer used to spread the stored map forward: `{ ...defaults,
  * ...profile?.notificationPrefs }` on the settings screen, and the stored value
@@ -308,6 +311,7 @@ export const normaliseNotificationPrefs = (prefs?: Partial<NotificationPrefs>): 
 	gameChanges: prefs?.gameChanges !== false,
 	newPlayers: prefs?.newPlayers !== false,
 	motm: prefs?.motm !== false,
+	signupReplies: prefs?.signupReplies !== false,
 	emailFallback: prefs?.emailFallback !== false,
 });
 
@@ -459,6 +463,50 @@ export const buildNewPlayerPush = ({ uid, displayName, seasonId }: NewPlayerCont
 	// Per person rather than per event: two people joining the same evening are
 	// two separate things to know about, so these must not replace each other.
 	tag: `new-player-${uid}`,
+	respondable: false,
+});
+
+export interface SignupReplyContext {
+	seasonId: string;
+	seasonName: string;
+	/** Whose answer moved, so two people's replies do not replace each other. */
+	uid: string;
+	/** Empty falls back to "Somebody". */
+	displayName: string;
+	reply: SignupReply;
+	/** How many have said yes and no, counting this answer. */
+	yes: number;
+	no: number;
+}
+
+const SIGNUP_REPLY_COPY: Record<SignupReply, (season: string) => string> = {
+	yes: season => `is in for ${season}`,
+	no: season => `is not joining ${season}`,
+	withdrawn: season => `took back their answer to ${season}`,
+};
+
+/**
+ * Somebody answered a season that is signing up. App admins only.
+ *
+ * The name and the answer go in the title, the running totals in the body, so
+ * a glance at the lock screen says who and the body says where the squad
+ * stands. Tagged per person rather than per season: two people answering are
+ * two things to know, and somebody changing their mind replaces their own
+ * earlier answer rather than stacking under it.
+ */
+export const buildSignupReplyPush = ({
+	seasonId,
+	seasonName,
+	uid,
+	displayName,
+	reply,
+	yes,
+	no,
+}: SignupReplyContext): PushPayload => ({
+	title: `${displayName.trim() || 'Somebody'} ${SIGNUP_REPLY_COPY[reply](seasonName)}`,
+	body: `${yes} in and ${no} not joining so far.`,
+	url: `/s/${seasonId}`,
+	tag: `signup-reply-${seasonId}-${uid}`,
 	respondable: false,
 });
 

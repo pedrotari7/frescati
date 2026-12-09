@@ -47,12 +47,17 @@ const isSeasonBound = (kind: AnyNotification): kind is SeasonBound =>
  * named season, and both halves worth testing, the name in the body and the
  * deep link, need a real one to point at.
  */
-const buildSeasonBoundPayload = async (kind: SeasonBound, seasonId?: string, gameId?: string): Promise<PushPayload> => {
+const buildSeasonBoundPayload = async (
+	kind: SeasonBound,
+	sender: { uid: string; displayName: string },
+	seasonId?: string,
+	gameId?: string
+): Promise<PushPayload> => {
 	const season = seasonId ? await getSeason(seasonId) : null;
 
 	if (!season) throw new HttpsError('not-found', 'Pick a season to test this notification.');
 
-	if (isSignupNotification(kind)) return buildSignupSample(kind, season.id, season.name);
+	if (isSignupNotification(kind)) return buildSignupSample(kind, season.id, season.name, sender);
 
 	if (kind === 'duesReminder') {
 		return buildDuesPush({ seasonId: season.id, seasonName: season.name, ...SAMPLE_DEBT, blocked: true });
@@ -81,7 +86,7 @@ export const buildTestPayload = async (
 
 	if (kind === 'newPlayer') return buildNewPlayerPush({ ...sender, seasonId: await getMostRecentActiveSeasonId() });
 
-	if (isSeasonBound(kind)) return buildSeasonBoundPayload(kind, seasonId, gameId);
+	if (isSeasonBound(kind)) return buildSeasonBoundPayload(kind, sender, seasonId, gameId);
 
 	const context = await buildTestContext(seasonId, gameId);
 

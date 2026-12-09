@@ -72,6 +72,7 @@ const DEPLOYED = [
 	'onResponseWrite',
 	'onSeasonDeleted',
 	'onSeasonWrite',
+	'onSignupWrite',
 	'onUserCreated',
 	'rebuildTeams',
 	'remindDebtors',
@@ -106,6 +107,7 @@ const WATCHES: Record<string, { eventType: 'created' | 'written' | 'deleted'; do
 	onMotmVoteWrite: { eventType: 'written', document: 'seasons/{seasonId}/games/{gameId}/motmVotes/{uid}' },
 	onPaymentWrite: { eventType: 'written', document: 'users/{uid}/private/payment' },
 	onDueWrite: { eventType: 'written', document: 'seasons/{seasonId}/dues/{dueId}' },
+	onSignupWrite: { eventType: 'written', document: 'seasons/{seasonId}/signups/{uid}' },
 };
 
 /** The sweeps, and how often each is expected to come round. */
@@ -133,6 +135,7 @@ const REACHES_EMAIL = [
 	'onGameWrite',
 	'onResponseWrite',
 	'onSeasonWrite',
+	'onSignupWrite',
 	'onUserCreated',
 	'remindDebtors',
 	'sendReminders',

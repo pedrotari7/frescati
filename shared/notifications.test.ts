@@ -11,6 +11,7 @@ import {
 	buildRecapReadyPush,
 	buildSeasonConfirmedPush,
 	buildSignupPush,
+	buildSignupReplyPush,
 	canEmail,
 	getPushReach,
 	getReachLevel,
@@ -421,6 +422,46 @@ describe('buildSignupPush', () => {
 	});
 });
 
+describe('buildSignupReplyPush', () => {
+	const reply = {
+		seasonId: 'spring',
+		seasonName: 'Spring 2027',
+		uid: 'zoe',
+		displayName: 'Zoe',
+		yes: 12,
+		no: 3,
+	} as const;
+
+	it('says who answered and how, with where the squad stands', () => {
+		expect(buildSignupReplyPush({ ...reply, reply: 'yes' })).toEqual({
+			title: 'Zoe is in for Spring 2027',
+			body: '12 in and 3 not joining so far.',
+			url: '/s/spring',
+			tag: 'signup-reply-spring-zoe',
+			respondable: false,
+		});
+	});
+
+	it('tells a no and a withdrawn answer apart', () => {
+		expect(buildSignupReplyPush({ ...reply, reply: 'no' }).title).toBe('Zoe is not joining Spring 2027');
+		expect(buildSignupReplyPush({ ...reply, reply: 'withdrawn' }).title).toBe(
+			'Zoe took back their answer to Spring 2027'
+		);
+	});
+
+	it('names somebody with no name as Somebody', () => {
+		expect(buildSignupReplyPush({ ...reply, displayName: ' ', reply: 'yes' }).title).toBe(
+			'Somebody is in for Spring 2027'
+		);
+	});
+
+	it('does not let two people replace each other on the lock screen', () => {
+		expect(buildSignupReplyPush({ ...reply, reply: 'yes' }).tag).not.toBe(
+			buildSignupReplyPush({ ...reply, uid: 'erik', reply: 'yes' }).tag
+		);
+	});
+});
+
 describe('buildRecapReadyPush', () => {
 	const push = buildRecapReadyPush({ seasonId: 'autumn', seasonName: 'Autumn 2026' });
 
@@ -493,7 +534,9 @@ describe('buildSeasonConfirmedPush', () => {
 describe('NOTIFICATION_PREF', () => {
 	it('gates every kind behind a preference, or explicitly behind none', () => {
 		for (const kind of NOTIFICATIONS) {
-			expect(['reminders', 'gameChanges', 'newPlayers', 'motm', null]).toContain(NOTIFICATION_PREF[kind]);
+			expect(['reminders', 'gameChanges', 'newPlayers', 'motm', 'signupReplies', null]).toContain(
+				NOTIFICATION_PREF[kind]
+			);
 		}
 	});
 
@@ -604,7 +647,7 @@ describe('getPushReach', () => {
 describe('relevantPrefs', () => {
 	it('hides the admin notice from everybody else', () => {
 		expect(relevantPrefs(false)).toEqual(['reminders', 'gameChanges', 'motm']);
-		expect(relevantPrefs(true)).toEqual(['reminders', 'gameChanges', 'motm', 'newPlayers']);
+		expect(relevantPrefs(true)).toEqual(['reminders', 'gameChanges', 'motm', 'newPlayers', 'signupReplies']);
 	});
 
 	// It picks a channel, not a kind. Counted here, somebody who wants push and
@@ -659,9 +702,17 @@ describe('normaliseNotificationPrefs', () => {
 				gameChanges: true,
 				newPlayers: false,
 				motm: true,
+				signupReplies: false,
 				emailFallback: true,
 			})
-		).toEqual({ reminders: false, gameChanges: true, newPlayers: false, motm: true, emailFallback: true });
+		).toEqual({
+			reminders: false,
+			gameChanges: true,
+			newPlayers: false,
+			motm: true,
+			signupReplies: false,
+			emailFallback: true,
+		});
 	});
 
 	// The whole point: security rules bound this map to exactly these keys, and
@@ -673,7 +724,14 @@ describe('normaliseNotificationPrefs', () => {
 			nested: { anything: [1, 2, 3] },
 		} as never);
 
-		expect(Object.keys(prefs).sort()).toEqual(['emailFallback', 'gameChanges', 'motm', 'newPlayers', 'reminders']);
+		expect(Object.keys(prefs).sort()).toEqual([
+			'emailFallback',
+			'gameChanges',
+			'motm',
+			'newPlayers',
+			'reminders',
+			'signupReplies',
+		]);
 		expect(prefs.reminders).toBe(false);
 	});
 
@@ -685,6 +743,7 @@ describe('normaliseNotificationPrefs', () => {
 			gameChanges: true,
 			newPlayers: true,
 			motm: true,
+			signupReplies: true,
 			emailFallback: true,
 		});
 	});
