@@ -1,6 +1,8 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
+import { ChevronRightIcon } from '@heroicons/react/24/outline';
 import * as stylex from '@stylexjs/stylex';
 import type { Season, Signup, SignupStatus } from '@shared/types';
 import { formatCivilDate, formatSek, weekdayName } from '@shared/format';
@@ -8,8 +10,8 @@ import { feesFor } from '@shared/finances';
 import { signupEstimate } from '@shared/signup';
 import { setSignup } from '../lib/db/signups';
 import { useWrite } from '../hooks/useWrite';
-import { colors } from '../app/tokens.stylex';
-import { animations, elevation, surfaces, text } from '../lib/styles';
+import { bp, colors, tint } from '../app/tokens.stylex';
+import { animations, elevation, focus, nudge, surfaces, text } from '../lib/styles';
 import Button from './Button';
 import StatusPill from './StatusPill';
 
@@ -22,6 +24,22 @@ const styles = stylex.create({
 	grow: { flexGrow: 1, flexBasis: '0%' },
 	line: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: 16 },
 	lineBody: { display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 },
+	/* Bleeds into the card's padding so a pressed row reaches its edge, as `MoreLink` does. */
+	lineLink: {
+		display: 'flex',
+		alignItems: 'center',
+		gap: 8,
+		minWidth: 0,
+		flexGrow: 1,
+		flexBasis: '0%',
+		margin: -8,
+		padding: 8,
+		borderRadius: 12,
+		backgroundColor: { default: null, [bp.hover]: { default: null, ':hover': tint.white5 } },
+		transitionProperty: 'background-color',
+		transitionDuration: '0.2s',
+	},
+	chevron: { color: colors.faint, width: 16, height: 16, flexShrink: 0, marginInlineStart: 'auto' },
 	lineText: { color: colors.ink, fontSize: 14, lineHeight: '20px' },
 	linePrice: { color: colors.muted, fontSize: 13, lineHeight: '18px' },
 	lineName: { color: colors.muted },
@@ -47,7 +65,11 @@ const priceOf = (season: Season, yesCount: number): string | null => {
  * Unanswered it is the whole card, so the answer can be given without leaving
  * the screen. Answered it folds to one line and the price, with Change to open
  * the two buttons again. The price stays because what it costs is still the
- * question somebody comes back with after saying yes. A missing answer is a real third state, so nothing here ever
+ * question somebody comes back with after saying yes.
+ *
+ * `href` is the draft's own page, passed where the card shows on some other
+ * season's home. Answered, the line then opens it, to see who else has said
+ * yes and no. The draft's page leaves it out, because the lists are under it. A missing answer is a real third state, so nothing here ever
  * writes a placeholder.
  *
  * `yesCount` is passed in rather than counted here, because the screen already
@@ -58,11 +80,13 @@ const SignupCard = ({
 	signup,
 	yesCount,
 	uid,
+	href,
 }: {
 	season: Season;
 	signup: Signup | undefined;
 	yesCount: number;
 	uid: string;
+	href?: string;
 }) => {
 	const write = useWrite();
 	const [changing, setChanging] = useState(false);
@@ -76,15 +100,26 @@ const SignupCard = ({
 	};
 
 	if (signup && !changing) {
+		const body = (
+			<div {...stylex.props(styles.lineBody)}>
+				<p {...stylex.props(styles.lineText)}>
+					{signup.status === 'yes' ? "You're in" : 'You said not this time'}
+					<span {...stylex.props(styles.lineName)}> · {season.name}</span>
+				</p>
+				{price && <p {...stylex.props(styles.linePrice)}>{price}</p>}
+			</div>
+		);
+
 		return (
 			<section {...stylex.props(surfaces.glass, elevation.glass, styles.line)}>
-				<div {...stylex.props(styles.lineBody)}>
-					<p {...stylex.props(styles.lineText)}>
-						{signup.status === 'yes' ? "You're in" : 'You said not this time'}
-						<span {...stylex.props(styles.lineName)}> · {season.name}</span>
-					</p>
-					{price && <p {...stylex.props(styles.linePrice)}>{price}</p>}
-				</div>
+				{href ? (
+					<Link href={href} {...stylex.props(focus.ring, nudge.row, styles.lineLink)}>
+						{body}
+						<ChevronRightIcon {...stylex.props(styles.chevron, nudge.chevron)} aria-hidden='true' />
+					</Link>
+				) : (
+					body
+				)}
 				<Button variant='ghost' size='sm' onClick={() => setChanging(true)}>
 					Change
 				</Button>
