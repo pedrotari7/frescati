@@ -10,7 +10,7 @@ const styles = stylex.create({
 	stack: { display: 'flex', flexDirection: 'column', gap: 12 },
 });
 
-/** One draft's card, with its own listener on who has answered, so the share is live. */
+/** One draft's card, with its own listener on who has answered, so the share is live, and a way through to its page. */
 const Question = ({ season, uid }: { season: Season; uid: string }) => {
 	const { signups } = useSignups(season.id);
 
@@ -20,6 +20,7 @@ const Question = ({ season, uid }: { season: Season; uid: string }) => {
 			signup={signups.find(signup => signup.uid === uid)}
 			yesCount={signups.filter(signup => signup.status === 'yes').length}
 			uid={uid}
+			href={`/s/${season.id}`}
 		/>
 	);
 };
