@@ -4,7 +4,8 @@ import { useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import type { Season, Signup, SignupStatus } from '@shared/types';
 import { formatCivilDate, formatSek, weekdayName } from '@shared/format';
-import { signupShare } from '@shared/signup';
+import { feesFor } from '@shared/finances';
+import { signupEstimate } from '@shared/signup';
 import { setSignup } from '../lib/db/signups';
 import { useWrite } from '../hooks/useWrite';
 import { colors } from '../app/tokens.stylex';
@@ -33,7 +34,8 @@ const styles = stylex.create({
  * writes a placeholder.
  *
  * `yesCount` is passed in rather than counted here, because the screen already
- * holds the signups for its list of who is joining.
+ * holds the signups for its list of who is joining. The price is the bill and
+ * what each pays in a squad of the usual size, see `signupEstimate`.
  */
 const SignupCard = ({
 	season,
@@ -49,7 +51,8 @@ const SignupCard = ({
 	const write = useWrite();
 	const [changing, setChanging] = useState(false);
 
-	const share = signupShare(season, yesCount);
+	const { total } = feesFor(season);
+	const estimate = signupEstimate(season, yesCount);
 
 	const answer = async (status: SignupStatus) => {
 		const saved = await write(() => setSignup(season.id, uid, status), "Couldn't save your answer.");
@@ -85,7 +88,12 @@ const SignupCard = ({
 				<p>
 					{formatCivilDate(season.startDate)} to {formatCivilDate(season.endDate)}
 				</p>
-				{share > 0 && <p>About {formatSek(share)} each so far</p>}
+				{total > 0 && (
+					<p>
+						{formatSek(total)} for the season, about {formatSek(estimate.share)} each with{' '}
+						{estimate.players} players
+					</p>
+				)}
 			</div>
 
 			<p {...stylex.props(text.note)}>Are you joining? The squad is whoever says yes.</p>

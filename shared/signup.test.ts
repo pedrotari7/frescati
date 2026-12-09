@@ -1,4 +1,4 @@
-import { planConfirmation, signupReminderDue, signupShare } from './signup';
+import { EXPECTED_SQUAD, planConfirmation, signupEstimate, signupReminderDue, signupShare } from './signup';
 import type { KitItem, Season, Signup } from './types';
 
 const signup = (uid: string, status: Signup['status']): Signup => ({
@@ -88,6 +88,23 @@ describe('signupShare', () => {
 
 	it('rounds a share up', () => {
 		expect(signupShare({ fees: { total: 31240, perGame: 0 } }, 18)).toBe(1736);
+	});
+});
+
+describe('signupEstimate', () => {
+	const fees = { fees: { total: 31240, perGame: 0 } };
+
+	it('prices against the expected squad while fewer have said yes', () => {
+		expect(signupEstimate(fees, 0)).toEqual({ players: EXPECTED_SQUAD, share: 1420 });
+		expect(signupEstimate(fees, 1)).toEqual({ players: EXPECTED_SQUAD, share: 1420 });
+	});
+
+	it('prices against the real count once more have said yes', () => {
+		expect(signupEstimate(fees, 26)).toEqual({ players: 26, share: 1202 });
+	});
+
+	it('is zero without a bill', () => {
+		expect(signupEstimate({ fees: { total: 0, perGame: 0 } }, 5).share).toBe(0);
 	});
 });
 
