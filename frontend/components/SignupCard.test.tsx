@@ -102,6 +102,13 @@ describe('SignupCard', () => {
 		expect(screen.getByText(/1 420 kr each/)).toBeInTheDocument();
 	});
 
+	it('keeps the price once you have answered', () => {
+		draw({ season: season({ fees: { total: 31240, perGame: 0 } }), signup: answer('yes'), yesCount: 6 });
+
+		expect(screen.getByText("You're in")).toBeInTheDocument();
+		expect(screen.getByText(/31 240 kr for the season, about 1 420 kr each with 22 players/)).toBeInTheDocument();
+	});
+
 	it('shows no amount without a fee', () => {
 		draw({ yesCount: 3 });
 		expect(screen.queryByText(/kr/)).not.toBeInTheDocument();

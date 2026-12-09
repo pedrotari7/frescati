@@ -21,21 +21,37 @@ const styles = stylex.create({
 	actions: { display: 'flex', gap: 12 },
 	grow: { flexGrow: 1, flexBasis: '0%' },
 	line: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: 16 },
-	lineText: { color: colors.ink, fontSize: 14, lineHeight: '20px', minWidth: 0 },
+	lineBody: { display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 },
+	lineText: { color: colors.ink, fontSize: 14, lineHeight: '20px' },
+	linePrice: { color: colors.muted, fontSize: 13, lineHeight: '18px' },
 	lineName: { color: colors.muted },
 });
+
+/**
+ * The bill and what each pays in a squad of the usual size, see
+ * `signupEstimate`. Nothing without a bill.
+ */
+const priceOf = (season: Season, yesCount: number): string | null => {
+	const { total } = feesFor(season);
+
+	if (total <= 0) return null;
+
+	const { players, share } = signupEstimate(season, yesCount);
+
+	return `${formatSek(total)} for the season, about ${formatSek(share)} each with ${players} players`;
+};
 
 /**
  * The question a season that is signing up puts to everybody: are you joining?
  *
  * Unanswered it is the whole card, so the answer can be given without leaving
- * the screen. Answered it folds to one line, with Change to open the two
- * buttons again. A missing answer is a real third state, so nothing here ever
+ * the screen. Answered it folds to one line and the price, with Change to open
+ * the two buttons again. The price stays because what it costs is still the
+ * question somebody comes back with after saying yes. A missing answer is a real third state, so nothing here ever
  * writes a placeholder.
  *
  * `yesCount` is passed in rather than counted here, because the screen already
- * holds the signups for its list of who is joining. The price is the bill and
- * what each pays in a squad of the usual size, see `signupEstimate`.
+ * holds the signups for its list of who is joining.
  */
 const SignupCard = ({
 	season,
@@ -51,8 +67,7 @@ const SignupCard = ({
 	const write = useWrite();
 	const [changing, setChanging] = useState(false);
 
-	const { total } = feesFor(season);
-	const estimate = signupEstimate(season, yesCount);
+	const price = priceOf(season, yesCount);
 
 	const answer = async (status: SignupStatus) => {
 		const saved = await write(() => setSignup(season.id, uid, status), "Couldn't save your answer.");
@@ -63,10 +78,13 @@ const SignupCard = ({
 	if (signup && !changing) {
 		return (
 			<section {...stylex.props(surfaces.glass, elevation.glass, styles.line)}>
-				<p {...stylex.props(styles.lineText)}>
-					{signup.status === 'yes' ? "You're in" : 'You said not this time'}
-					<span {...stylex.props(styles.lineName)}> · {season.name}</span>
-				</p>
+				<div {...stylex.props(styles.lineBody)}>
+					<p {...stylex.props(styles.lineText)}>
+						{signup.status === 'yes' ? "You're in" : 'You said not this time'}
+						<span {...stylex.props(styles.lineName)}> · {season.name}</span>
+					</p>
+					{price && <p {...stylex.props(styles.linePrice)}>{price}</p>}
+				</div>
 				<Button variant='ghost' size='sm' onClick={() => setChanging(true)}>
 					Change
 				</Button>
@@ -88,12 +106,7 @@ const SignupCard = ({
 				<p>
 					{formatCivilDate(season.startDate)} to {formatCivilDate(season.endDate)}
 				</p>
-				{total > 0 && (
-					<p>
-						{formatSek(total)} for the season, about {formatSek(estimate.share)} each with{' '}
-						{estimate.players} players
-					</p>
-				)}
+				{price && <p>{price}</p>}
 			</div>
 
 			<p {...stylex.props(text.note)}>Are you joining? The squad is whoever says yes.</p>
