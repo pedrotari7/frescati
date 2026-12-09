@@ -139,6 +139,7 @@ const PREF_LABEL: Record<keyof NotificationPrefs, string> = {
 	reminders: 'Reminders',
 	gameChanges: 'Game changes',
 	newPlayers: 'New players',
+	signupReplies: 'Sign-up replies',
 	motm: 'Man of the match',
 	emailFallback: 'Email fallback',
 };

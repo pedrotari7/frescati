@@ -114,6 +114,13 @@ export interface NotificationPrefs {
 	 */
 	motm: boolean;
 	/**
+	 * Somebody answering a season that is signing up: a yes, a no, or taking
+	 * their answer back. App admins only, for the reason `newPlayers` is, and on
+	 * by default like every other kind, so an admin who would rather check the
+	 * season's page than hear about every answer turns it off.
+	 */
+	signupReplies: boolean;
+	/**
 	 * Whether to fall back to email when a push can't be delivered.
 	 *
 	 * Not a kind, unlike the three above. It picks the *channel* for kinds
@@ -336,6 +343,9 @@ export interface Season {
 }
 
 export type SignupStatus = 'yes' | 'no';
+
+/** What an answer to a season moved to: a yes, a no, or no answer any more. */
+export type SignupReply = SignupStatus | 'withdrawn';
 
 /**
  * One player's answer to a season that is signing up, at
@@ -1061,5 +1071,6 @@ export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = {
 	gameChanges: true,
 	newPlayers: true,
 	motm: true,
+	signupReplies: true,
 	emailFallback: true,
 };

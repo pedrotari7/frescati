@@ -1,5 +1,5 @@
 import type { AnyNotification, PushPayload } from './notifications';
-import { buildRecapReadyPush, buildSeasonConfirmedPush, buildSignupPush } from './notifications';
+import { buildRecapReadyPush, buildSeasonConfirmedPush, buildSignupPush, buildSignupReplyPush } from './notifications';
 
 /**
  * The deliberate failures an app admin can fire from the debug screen.
@@ -70,10 +70,14 @@ export const SAMPLE_CHARGE = { amount: 70, when: 'Tue 1 Sep' };
  * The name is from before the recap joined them; what they share is that a test
  * send needs a season and no game.
  */
-export type SignupNotification = 'signupOpen' | 'signupReminder' | 'seasonConfirmed' | 'recapReady';
+export type SignupNotification = 'signupOpen' | 'signupReminder' | 'signupReply' | 'seasonConfirmed' | 'recapReady';
 
 export const isSignupNotification = (kind: AnyNotification): kind is SignupNotification =>
-	kind === 'signupOpen' || kind === 'signupReminder' || kind === 'seasonConfirmed' || kind === 'recapReady';
+	kind === 'signupOpen' ||
+	kind === 'signupReminder' ||
+	kind === 'signupReply' ||
+	kind === 'seasonConfirmed' ||
+	kind === 'recapReady';
 
 /**
  * What a test send of a sign-up kind says, with invented figures for the reason
@@ -81,8 +85,19 @@ export const isSignupNotification = (kind: AnyNotification): kind is SignupNotif
  * builder, and a real season's fee would make the row relabel itself the moment
  * a send came back.
  */
-export const buildSignupSample = (kind: SignupNotification, seasonId: string, seasonName: string): PushPayload => {
+export const buildSignupSample = (
+	kind: SignupNotification,
+	seasonId: string,
+	seasonName: string,
+	sender: { uid: string; displayName: string } = { uid: '', displayName: '' }
+): PushPayload => {
 	if (kind === 'recapReady') return buildRecapReadyPush({ seasonId, seasonName });
+
+	// Sent as if the sender had just said yes, the way `newPlayer` sends as if
+	// they had just joined, with made-up totals.
+	if (kind === 'signupReply') {
+		return buildSignupReplyPush({ seasonId, seasonName, ...sender, reply: 'yes', yes: 14, no: 3 });
+	}
 
 	return kind === 'seasonConfirmed'
 		? buildSeasonConfirmedPush({ seasonId, seasonName, share: 1736, swish: '0701234567', blocked: true })

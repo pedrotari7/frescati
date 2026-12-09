@@ -8,6 +8,7 @@ export { onGameWrite } from './onGameWrite';
 export { onSeasonWrite } from './onSeasonWrite';
 export { onPaymentWrite } from './payees';
 export { onUserCreated } from './onUserCreated';
+export { onSignupWrite } from './onSignupWrite';
 export { rebuildTeams } from './rebuildTeams';
 export { finaliseTournament, finaliseDueTournaments, onMatchWrite } from './finaliseTournament';
 export { closeMotmVoting } from './closeMotmVoting';

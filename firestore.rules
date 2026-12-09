@@ -265,11 +265,12 @@ service cloud.firestore {
       function notificationPrefsShapeOk() {
         return !request.resource.data.keys().hasAny(['notificationPrefs'])
                || (request.resource.data.notificationPrefs.keys()
-                     .hasOnly(['reminders', 'gameChanges', 'newPlayers', 'motm', 'emailFallback'])
+                     .hasOnly(['reminders', 'gameChanges', 'newPlayers', 'motm', 'signupReplies', 'emailFallback'])
                    && request.resource.data.notificationPrefs.get('reminders', true) is bool
                    && request.resource.data.notificationPrefs.get('gameChanges', true) is bool
                    && request.resource.data.notificationPrefs.get('newPlayers', true) is bool
                    && request.resource.data.notificationPrefs.get('motm', true) is bool
+                   && request.resource.data.notificationPrefs.get('signupReplies', true) is bool
                    && request.resource.data.notificationPrefs.get('emailFallback', true) is bool);
       }
 

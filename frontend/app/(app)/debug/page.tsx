@@ -189,6 +189,8 @@ const DESCRIPTIONS: Record<AnyNotification, string> = {
 	restored: 'Really goes to every member of the season.',
 	kickoffMoved: "Really goes to everyone who said they're in.",
 	newPlayer: 'Really goes to every app admin, once, when somebody first signs in. Sends as if you had just joined.',
+	signupReply:
+		'Really goes to every app admin but the one answering, each time somebody says yes or no to a season signing up or takes it back. Needs the season above; sends as if you had just said yes, with made-up totals. Opens the season.',
 	availability:
 		'Really goes to whoever tapped the bell on that game, every time an answer moves. Sends as if you had just said you were in.',
 	motm: 'Really goes to everybody in the lineup and every app admin, once, when a game is confirmed. Opens the team sheet, where the vote is.',

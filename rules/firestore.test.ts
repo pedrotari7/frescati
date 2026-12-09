@@ -496,11 +496,18 @@ describe('users', () => {
 		notificationPrefs,
 	});
 
-	it('accepts the four notification switches', async () => {
+	it('accepts every notification switch', async () => {
 		await assertSucceeds(
 			setDoc(
 				doc(authed(MEMBER), `users/${MEMBER}`),
-				aProfile({ reminders: true, gameChanges: false, newPlayers: true, emailFallback: false })
+				aProfile({
+					reminders: true,
+					gameChanges: false,
+					newPlayers: true,
+					motm: true,
+					signupReplies: false,
+					emailFallback: false,
+				})
 			)
 		);
 	});
@@ -524,6 +531,7 @@ describe('users', () => {
 	it('rejects a switch that is not a boolean', async () => {
 		await assertFails(setDoc(doc(authed(MEMBER), `users/${MEMBER}`), aProfile({ reminders: 'yes please' })));
 		await assertFails(setDoc(doc(authed(MEMBER), `users/${MEMBER}`), aProfile({ emailFallback: 1 })));
+		await assertFails(setDoc(doc(authed(MEMBER), `users/${MEMBER}`), aProfile({ signupReplies: 'off' })));
 	});
 });
 

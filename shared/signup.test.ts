@@ -1,4 +1,11 @@
-import { EXPECTED_SQUAD, planConfirmation, signupEstimate, signupReminderDue, signupShare } from './signup';
+import {
+	EXPECTED_SQUAD,
+	planConfirmation,
+	signupEstimate,
+	signupReminderDue,
+	signupReplyOf,
+	signupShare,
+} from './signup';
 import type { KitItem, Season, Signup } from './types';
 
 const signup = (uid: string, status: Signup['status']): Signup => ({
@@ -105,6 +112,22 @@ describe('signupEstimate', () => {
 
 	it('is zero without a bill', () => {
 		expect(signupEstimate({ fees: { total: 0, perGame: 0 } }, 5).share).toBe(0);
+	});
+});
+
+describe('signupReplyOf', () => {
+	it('is the new answer when there was none or it changed', () => {
+		expect(signupReplyOf(undefined, 'yes')).toBe('yes');
+		expect(signupReplyOf('yes', 'no')).toBe('no');
+	});
+
+	it('is withdrawn when the answer is taken back', () => {
+		expect(signupReplyOf('no', undefined)).toBe('withdrawn');
+	});
+
+	it('is nothing when the same answer is saved again', () => {
+		expect(signupReplyOf('yes', 'yes')).toBeNull();
+		expect(signupReplyOf(undefined, undefined)).toBeNull();
 	});
 });
 

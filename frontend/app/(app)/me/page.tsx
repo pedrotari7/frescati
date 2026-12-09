@@ -268,6 +268,16 @@ const PrefSwitches = ({
 			/>
 		)}
 
+		{isAppAdmin && (
+			<Toggle
+				label='Sign-up replies'
+				description='Every time somebody answers a season that is signing up, a no as well as a yes.'
+				checked={prefs.signupReplies}
+				disabled={!ready}
+				onChange={next => onSavePref('signupReplies', next)}
+			/>
+		)}
+
 		{/* A channel rather than a kind, and the last row for that reason: it
 		    decides how the switches above travel, never what they cover. */}
 		<Toggle
