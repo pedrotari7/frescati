@@ -84,19 +84,26 @@ describe('SignupCard', () => {
 		expect(screen.getByText("You're in")).toBeInTheDocument();
 	});
 
-	it('shows the share so far when the season has a fee', () => {
-		draw({ season: season({ fees: { total: 1000, perGame: 0 } }), yesCount: 3 });
+	it('shows the bill and what each pays in a squad of the usual size', () => {
+		draw({ season: season({ fees: { total: 31240, perGame: 0 } }), yesCount: 1 });
 
-		expect(screen.getByText(/334 kr/)).toBeInTheDocument();
+		expect(screen.getByText(/31 240 kr for the season, about 1 420 kr each with 22 players/)).toBeInTheDocument();
 	});
 
-	it('shows no amount without a fee or without yeses', () => {
+	it('prices against the real count once more than that have said yes', () => {
+		draw({ season: season({ fees: { total: 31240, perGame: 0 } }), yesCount: 26 });
+
+		expect(screen.getByText(/about 1 202 kr each with 26 players/)).toBeInTheDocument();
+	});
+
+	it('shows the estimate before anybody has said yes', () => {
+		draw({ season: season({ fees: { total: 31240, perGame: 0 } }), yesCount: 0 });
+
+		expect(screen.getByText(/1 420 kr each/)).toBeInTheDocument();
+	});
+
+	it('shows no amount without a fee', () => {
 		draw({ yesCount: 3 });
-		expect(screen.queryByText(/kr/)).not.toBeInTheDocument();
-	});
-
-	it('shows no amount when nobody has said yes yet', () => {
-		draw({ season: season({ fees: { total: 1000, perGame: 0 } }), yesCount: 0 });
 		expect(screen.queryByText(/kr/)).not.toBeInTheDocument();
 	});
 });

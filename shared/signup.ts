@@ -19,6 +19,23 @@ export interface ConfirmationPlan {
 export const signupShare = (season: Pick<Season, 'fees'>, yesCount: number): number =>
 	entryShare(feesFor(season).total, yesCount);
 
+/** About how many people a season ends up with, which the sign-up card prices against. */
+export const EXPECTED_SQUAD = 22;
+
+/**
+ * What somebody deciding whether to join can expect to pay.
+ *
+ * Splitting the bill over the yeses so far told the first person to answer
+ * they owed all of it. The squad usually settles at about `EXPECTED_SQUAD`, so
+ * this prices against that, and against the real count once more have said
+ * yes, so it never quotes more than a squad that size would actually pay.
+ */
+export const signupEstimate = (season: Pick<Season, 'fees'>, yesCount: number): { players: number; share: number } => {
+	const players = Math.max(yesCount, EXPECTED_SQUAD);
+
+	return { players, share: signupShare(season, players) };
+};
+
 /**
  * The squad, the admins, the charges and the kit that confirming a draft
  * produces. The confirmer's own yes is the caller's check, which is also why
