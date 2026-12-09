@@ -7,6 +7,7 @@ import * as stylex from '@stylexjs/stylex';
 import { useAuth } from '../lib/auth';
 import { useAppHistory } from './AppHistory';
 import Avatar from './Avatar';
+import SeasonSwitcher from './SeasonSwitcher';
 import { activeIndexFor, matchesHref } from './BottomNav';
 import type { NavItem } from './BottomNav';
 import { bp, colors, tint } from '../app/tokens.stylex';
@@ -175,9 +176,12 @@ const TopBar = ({
 	backHref,
 	navItems = [],
 	adminHref,
+	switchFrom,
 }: {
 	title: string;
 	subtitle?: string;
+	/** Makes the title a menu of the other seasons, marking this one as current. */
+	switchFrom?: string;
 	/**
 	 * Draws the back chevron. Omit on a tab root, which is nobody's child.
 	 *
@@ -202,7 +206,11 @@ const TopBar = ({
 				<BackSlot backHref={backHref} hasTabs={navItems.length > 0} />
 
 				<div {...stylex.props(navItems.length > 0 ? styles.titleFixed : styles.title)}>
-					<h1 {...stylex.props(styles.heading)}>{title}</h1>
+					{switchFrom ? (
+						<SeasonSwitcher title={title} seasonId={switchFrom} />
+					) : (
+						<h1 {...stylex.props(styles.heading)}>{title}</h1>
+					)}
 					{subtitle && <p {...stylex.props(styles.subtitle)}>{subtitle}</p>}
 				</div>
 

@@ -201,7 +201,7 @@ const DraftHome = ({ season, games, answering }: { season: Season; games: Game[]
 	const { usersByUid } = useUsersByUid();
 
 	return (
-		<SeasonShell title={season.name} subtitle={season.venue.name}>
+		<SeasonShell title={season.name} subtitle={season.venue.name} switcher>
 			<div {...stylex.props(styles.page)}>
 				{/* Any other season signing up, but not this one, which is the card below. */}
 				<SignupQuestions skip={season.id} />
@@ -289,7 +289,7 @@ const SeasonHomePage = () => {
 
 	return (
 		<>
-			<SeasonShell title={season.name} subtitle={season.venue.name}>
+			<SeasonShell title={season.name} subtitle={season.venue.name} switcher>
 				<div {...stylex.props(styles.page)}>
 					{/* The question every season that is signing up puts to everybody,
 					    above everything else because it is the one thing here with a

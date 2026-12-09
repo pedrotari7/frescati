@@ -16,11 +16,14 @@ const SeasonShell = ({
 	title,
 	subtitle,
 	backHref,
+	switcher,
 	children,
 }: {
 	title: string;
 	subtitle?: string;
 	backHref?: string;
+	/** The season's own home, where the title is its name and opens the other seasons. */
+	switcher?: boolean;
 	children: ReactNode;
 }) => {
 	const { seasonId, isAdmin } = useSeasonContext();
@@ -32,6 +35,7 @@ const SeasonShell = ({
 			backHref={backHref}
 			navItems={seasonNavItems(seasonId)}
 			adminHref={isAdmin ? seasonAdminHref(seasonId) : undefined}
+			switchFrom={switcher ? seasonId : undefined}
 		>
 			{children}
 		</PageShell>

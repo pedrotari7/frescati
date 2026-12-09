@@ -89,9 +89,10 @@ const SeasonsPage = () => {
 
 	// With a single group there is almost always exactly one season on the go.
 	// Skipping the picker saves a tap on every single visit, but only when
-	// landing here fresh (from "/"). `?browse=1` marks a deliberate visit (the
-	// "Switch season" button), which always shows the list, even with one
-	// season, otherwise a solo season could never be reached to manage.
+	// landing here fresh (from "/"). `?browse=1` marks a deliberate visit (All
+	// seasons in the title's menu, Switch season on the profile), which always
+	// shows the list, even with one season, otherwise a solo season could
+	// never be reached to manage.
 	//
 	// Keyed on the id rather than the array: `filter` returns a new reference
 	// every render, which would re-run this, and `router.replace`, in a loop.
