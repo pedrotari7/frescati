@@ -49,7 +49,9 @@ import { unwatchGame, watchGame } from '../frontend/lib/db/watchers';
 import { clearMotmVote, setMotmVote } from '../frontend/lib/db/motm';
 import { setMatchScore } from '../frontend/lib/db/tournament';
 import { addDue, addExpense, deleteDue, deleteExpense, raiseDues, setDueStatus } from '../frontend/lib/db/finances';
-import { addLateSeasonMember } from '../frontend/lib/db/seasons';
+import { addLateSeasonMember, updateSeason } from '../frontend/lib/db/seasons';
+import { formFromSeason, readCounts, seasonUpdateFrom } from '../frontend/lib/seasonForm';
+import type { Season } from '@shared/types';
 
 /** Run the next client call as this person. */
 const as = (uid: string, claims?: Record<string, unknown>): void => {
@@ -477,5 +479,119 @@ describe('the books', () => {
 		as(MEMBER);
 
 		await assertFails(addExpense(SEASON, { description: 'Match ball', amount: 450, date: '2026-09-02' }, MEMBER));
+	});
+});
+
+/**
+ * The settings screen's save, on the heaviest season the rules see.
+ *
+ * Firestore denies a request outright once its rules have evaluated 1000
+ * expressions. A draft copied from a season whose pots were both paid to an
+ * admin carries a function-written `{ uid, swish }` in each, and the season
+ * update rule used to cost more than the ceiling on it, so every save failed
+ * and Spring 2027 could not have its cost set. These drive the form's own
+ * `seasonUpdateFrom` so the write is the one the screen makes.
+ */
+describe('saving season settings', () => {
+	const DRAFT = 'season-draft';
+	const stored = {
+		name: 'Spring 2027',
+		status: 'draft',
+		startDate: '2027-01-23',
+		endDate: '2027-06-19',
+		signupClosesOn: '2027-01-16',
+		venue: {
+			name: 'Frescatihallen',
+			address: 'Svante Arrhenius väg 4, 114 18 Stockholm',
+			mapsUrl: `https://maps.example/${'x'.repeat(200)}`,
+		},
+		slot: { weekday: 6, time: '15:00', durationMinutes: 90, timezone: 'Europe/Stockholm' },
+		minPlayers: 10,
+		responseDeadlineHours: 1,
+		reminderHours: [72, 24],
+		balance: { matchMinutes: 5, randomness: 0.3, repeatPenalty: 0.4, repeatLookback: 4 },
+		memberUids: [],
+		adminUids: [SEASON_ADMIN, APP_ADMIN, MEMBER],
+		copiedFrom: SEASON,
+		createdAt: '2026-12-09T08:08:13.627Z',
+		createdBy: SEASON_ADMIN,
+		fees: {
+			total: 31240,
+			perGame: 70,
+			swish: '0700000001',
+			payees: {
+				entry: { uid: APP_ADMIN, swish: '0700000002' },
+				extras: { uid: SEASON_ADMIN, swish: '0700000001' },
+			},
+		},
+	};
+	const season = { id: DRAFT, ...stored } as Season;
+
+	beforeEach(async () => {
+		await testEnv.withSecurityRulesDisabled(async context => {
+			await setDoc(doc(context.firestore(), `seasons/${DRAFT}`), stored);
+		});
+	});
+
+	const save = (changes: Record<string, unknown>) => {
+		const form = { ...formFromSeason(season, stored.balance), ...changes };
+		const { counts } = readCounts(form);
+
+		return updateSeason(DRAFT, seasonUpdateFrom(form, counts, 'Europe/Stockholm', season.fees));
+	};
+
+	it('lets an admin change the cost of a draft with both pots paid to admins', async () => {
+		as(SEASON_ADMIN);
+
+		await assertSucceeds(save({ seasonCost: '29634' }));
+		expect((await getDoc(doc(currentDb, `seasons/${DRAFT}`))).data()?.fees.total).toBe(29634);
+	});
+
+	it('lets an admin change every setting on it in one save', async () => {
+		as(SEASON_ADMIN);
+
+		await assertSucceeds(
+			save({
+				name: 'Spring 27',
+				venueName: 'Elsewhere',
+				venueAddress: 'Somewhere 1',
+				weekday: 5,
+				time: '16:00',
+				durationMinutes: '60',
+				minPlayers: '12',
+				responseDeadlineHours: '2',
+				reminderHours: '48, 12',
+				matchMinutes: '7',
+				randomness: '20',
+				repeatPenalty: '50',
+				repeatLookback: '3',
+				seasonCost: '29634',
+				perGameFee: '80',
+				startDate: '2027-01-30',
+				endDate: '2027-06-26',
+				signupClosesOn: '2027-01-20',
+				quiet: true,
+				entryPayee: { kind: 'admin', uid: SEASON_ADMIN },
+				extrasPayee: { kind: 'admin', uid: APP_ADMIN },
+			})
+		);
+	});
+
+	// The rule now checks only the groups a write changes, so a bad value in a
+	// changed one still has to be refused.
+	it('still refuses a bad value in what it changes', async () => {
+		as(SEASON_ADMIN);
+
+		await assertFails(updateSeason(DRAFT, { name: 'x'.repeat(101) } as never));
+		await assertFails(updateSeason(DRAFT, { venue: { name: 'Hall', junk: 1 } } as never));
+		await assertFails(
+			updateSeason(DRAFT, {
+				fees: { ...stored.fees, payees: { entry: { uid: APP_ADMIN, swish: '0709999999' } } },
+			} as never)
+		);
+		await assertFails(updateSeason(DRAFT, { copiedFrom: 'elsewhere' } as never));
+		await assertFails(updateSeason(DRAFT, { memberUids: [MEMBER] } as never));
+		await assertFails(updateSeason(DRAFT, { status: 'active' } as never));
+		await assertFails(updateSeason(DRAFT, { recapReadyAt: '2027-06-20T00:00:00.000Z' } as never));
 	});
 });

@@ -72,6 +72,21 @@ service cloud.firestore {
     // Sizes are generous on purpose. These bound a payload, they do not police
     // what an admin may sensibly type; a venue name that is too long is the
     // form's problem, not a permission error.
+    //
+    // The three below read a field once and check its type and its bounds
+    // together, so the season's shape check below reads as a list of fields.
+    function textUpTo(value, max) {
+      return value is string && value.size() <= max;
+    }
+
+    function numberIn(value, min, max) {
+      return value is number && value >= min && value <= max;
+    }
+
+    function listUpTo(value, max) {
+      return value is list && value.size() <= max;
+    }
+
     function venueShapeOk(venue) {
       return venue.keys().hasOnly(['name', 'address', 'mapsUrl'])
              && venue.get('name', '') is string
@@ -376,51 +391,74 @@ service cloud.firestore {
       // update `request.resource.data` is the *merged* document, so a stored key
       // this list didn't name would make that season permanently unwritable.
       // That is the failure mode worth being generous about.
+      //
       function seasonShapeOk() {
-        return request.resource.data.keys().hasOnly(
+        return seasonKeysOk(request.resource.data)
+               && seasonTextOk(request.resource.data)
+               && seasonNumbersOk(request.resource.data)
+               && seasonStampsOk(request.resource.data)
+               && seasonMapsOk(request.resource.data);
+      }
+
+      // The same check on an update, run only over the groups the write
+      // changes. A group it leaves alone is already stored, and it passed this
+      // check, or came from a function, when it went in.
+      function changedShapeOk(d, changed) {
+        return seasonKeysOk(d)
+               && (!changed.hasAny(['name', 'status', 'startDate', 'endDate', 'quiet'])
+                   || seasonTextOk(d))
+               && (!changed.hasAny(['responseDeadlineHours', 'minPlayers', 'reminderHours', 'memberUids'])
+                   || seasonNumbersOk(d))
+               && (!changed.hasAny(['createdAt', 'createdBy', 'signupClosesOn'])
+                   || seasonStampsOk(d))
+               && (!changed.hasAny(['venue']) || venueShapeOk(d.get('venue', {})))
+               && (!changed.hasAny(['slot']) || slotShapeOk(d.get('slot', {})))
+               && (!changed.hasAny(['balance']) || balanceShapeOk(d.get('balance', {})))
+               && (!changed.hasAny(['fees']) || feesShapeOk(d.get('fees', {})));
+      }
+
+      function seasonKeysOk(d) {
+        return d.keys().hasOnly(
                  ['id', 'name', 'status', 'startDate', 'endDate', 'venue', 'slot',
                   'minPlayers', 'responseDeadlineHours', 'reminderHours', 'balance',
                   'fees', 'memberUids', 'adminUids', 'createdAt', 'createdBy',
                   'copiedFrom', 'signupClosesOn', 'confirmedAt', 'confirmedBy', 'quiet',
-                  'recapReadyAt'])
-               && request.resource.data.get('name', '') is string
-               && request.resource.data.get('name', '').size() <= 100
-               && request.resource.data.get('status', '') is string
-               && request.resource.data.get('status', '').size() <= 20
-               && request.resource.data.get('startDate', '') is string
-               && request.resource.data.get('startDate', '').size() <= 10
-               && request.resource.data.get('endDate', '') is string
-               && request.resource.data.get('endDate', '').size() <= 10
-               && request.resource.data.get('responseDeadlineHours', 0) is number
-               // Negative would hold answers open past kick-off, the one thing
-               // the deadline exists to stop. A year is far past any real one.
-               && request.resource.data.get('responseDeadlineHours', 0) >= 0
-               && request.resource.data.get('responseDeadlineHours', 0) <= 8760
-               && request.resource.data.get('minPlayers', 0) is number
-               && request.resource.data.get('minPlayers', 0) >= 0
-               && request.resource.data.get('minPlayers', 0) <= 1000
-               && request.resource.data.get('reminderHours', []) is list
-               && request.resource.data.get('reminderHours', []).size() <= 20
-               && request.resource.data.get('memberUids', []) is list
-               && request.resource.data.get('memberUids', []).size() <= 500
-               && request.resource.data.get('createdAt', '') is string
-               && request.resource.data.get('createdAt', '').size() <= 40
-               && request.resource.data.get('createdBy', '') is string
-               && request.resource.data.get('createdBy', '').size() <= 128
-               && request.resource.data.get('copiedFrom', '') is string
-               && request.resource.data.get('copiedFrom', '').size() <= 128
-               // A civil date, `YYYY-MM-DD`, the same as the season's own.
-               && request.resource.data.get('signupClosesOn', '') is string
-               && request.resource.data.get('signupClosesOn', '').size() <= 10
-               && request.resource.data.get('confirmedAt', '') is string
-               && request.resource.data.get('confirmedAt', '').size() <= 128
-               && request.resource.data.get('confirmedBy', '') is string
-               && request.resource.data.get('confirmedBy', '').size() <= 128
-               && request.resource.data.get('quiet', false) is bool
-               && venueShapeOk(request.resource.data.get('venue', {}))
-               && slotShapeOk(request.resource.data.get('slot', {}))
-               && balanceShapeOk(request.resource.data.get('balance', {}))
-             && feesShapeOk(request.resource.data.get('fees', {}));
+                  'recapReadyAt']);
+      }
+
+      function seasonTextOk(d) {
+        return textUpTo(d.get('name', ''), 100)
+               && textUpTo(d.get('status', ''), 20)
+               && textUpTo(d.get('startDate', ''), 10)
+               && textUpTo(d.get('endDate', ''), 10)
+               && d.get('quiet', false) is bool;
+      }
+
+      // Negative would hold answers open past kick-off, the one thing the
+      // deadline exists to stop. A year is far past any real one.
+      function seasonNumbersOk(d) {
+        return numberIn(d.get('responseDeadlineHours', 0), 0, 8760)
+               && numberIn(d.get('minPlayers', 0), 0, 1000)
+               && listUpTo(d.get('reminderHours', []), 20)
+               && listUpTo(d.get('memberUids', []), 500);
+      }
+
+      // `signupClosesOn` is a civil date, `YYYY-MM-DD`, the same as the
+      // season's own.
+      function seasonStampsOk(d) {
+        return textUpTo(d.get('createdAt', ''), 40)
+               && textUpTo(d.get('createdBy', ''), 128)
+               && textUpTo(d.get('copiedFrom', ''), 128)
+               && textUpTo(d.get('signupClosesOn', ''), 10)
+               && textUpTo(d.get('confirmedAt', ''), 128)
+               && textUpTo(d.get('confirmedBy', ''), 128);
+      }
+
+      function seasonMapsOk(d) {
+        return venueShapeOk(d.get('venue', {}))
+               && slotShapeOk(d.get('slot', {}))
+               && balanceShapeOk(d.get('balance', {}))
+               && feesShapeOk(d.get('fees', {}));
       }
 
       // `size()` alone would not prove this is a list. It works on strings too,
@@ -438,15 +476,10 @@ service cloud.firestore {
       // confirmation that never ran. `recapReadyAt` comes from
       // `announceRecapIfReady` once the last game is confirmed; a client that
       // could write it could start the takeover early, or clear it and have the
-      // next confirmation announce the season a second time.
-      //
-      // One diff for all three rather than one each. The update rule is close to
-      // Firestore's 1000-expression ceiling on a season with a copied payee, and
-      // a second `diff()` tipped it over. That is also why `recapReadyAt` has no
-      // shape check of its own: no client write can carry it.
-      function touchesFunctionStamps() {
-        return request.resource.data.diff(resource.data).affectedKeys()
-                 .hasAny(['confirmedAt', 'confirmedBy', 'recapReadyAt']);
+      // next confirmation announce the season a second time. No client write
+      // can carry `recapReadyAt`, which is why it has no shape check of its own.
+      function touchesFunctionStamps(changed) {
+        return changed.hasAny(['confirmedAt', 'confirmedBy', 'recapReadyAt']);
       }
 
       // No client write moves a season into or out of draft. A draft leaves it only
@@ -464,17 +497,16 @@ service cloud.firestore {
       // While the season is signing up, the answers are the squad. An admin
       // who could edit `memberUids` directly would be building a second one
       // around them, which confirming would then overwrite.
-      function keepsTheDraftSquad() {
-        return resource.data.get('status', '') != 'draft'
-               || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['memberUids']);
+      function keepsTheDraftSquad(changed) {
+        return resource.data.get('status', '') != 'draft' || !changed.hasAny(['memberUids']);
       }
 
       // `copiedFrom` is fixed when the season is created. It is what let a
       // season admin create this season at all, and `confirmSeason` reads it
       // to carry the kit over. An admin who could point it at another season
       // later could pull in kit from a season they don't run.
-      function keepsItsSource() {
-        return request.resource.data.get('copiedFrom', null) == resource.data.get('copiedFrom', null);
+      function keepsItsSource(changed) {
+        return !changed.hasAny(['copiedFrom']);
       }
 
       // A pot naming an admin gets its number from that admin's private
@@ -523,15 +555,29 @@ service cloud.firestore {
 
       // A season admin can hand over the season but not abandon it: adminUids
       // must never end up empty.
+      //
+      // Firestore stops evaluating a request at 1000 expressions and denies it,
+      // and this rule used to spend nearly all of them. It ran two `diff()`s and
+      // checked the shape of the whole document on every save, so a draft
+      // copied with both pots already paid to an admin went over the ceiling on
+      // any change at all, and its admins could not even set its cost. Now it
+      // takes the diff once, hands it to every clause that needs it, and checks
+      // only what the write changes. Changing every setting at once still fits
+      // with little to spare, so run the "saving season settings" tests in
+      // rules/clientWrites.test.ts after adding anything here.
       allow update: if isSeasonAdmin(seasonId)
-                    && keepsAnAdmin()
-                    && seasonShapeOk()
-                    && keepsAdminNumberOrWritesNone('entry')
-                    && keepsAdminNumberOrWritesNone('extras')
-                    && keepsItsSource()
-                    && staysOnItsSideOfDraft()
-                    && keepsTheDraftSquad()
-                    && !touchesFunctionStamps();
+                    && seasonUpdateOk(request.resource.data.diff(resource.data).affectedKeys());
+
+      function seasonUpdateOk(changed) {
+        return (!changed.hasAny(['adminUids']) || keepsAnAdmin())
+               && changedShapeOk(request.resource.data, changed)
+               && (!changed.hasAny(['fees'])
+                   || (keepsAdminNumberOrWritesNone('entry') && keepsAdminNumberOrWritesNone('extras')))
+               && keepsItsSource(changed)
+               && (!changed.hasAny(['status']) || staysOnItsSideOfDraft())
+               && keepsTheDraftSquad(changed)
+               && !touchesFunctionStamps(changed);
+      }
 
       allow delete: if isAppAdmin();
 
