@@ -9,11 +9,14 @@ import { formatCivilDate, formatSek, weekdayName } from '@shared/format';
 import { feesFor } from '@shared/finances';
 import { signupEstimate } from '@shared/signup';
 import { setSignup } from '../lib/db/signups';
+import { useAuth } from '../lib/auth';
+import { useMySeasonDebts, useSeasons } from '../hooks/useData';
 import { useWrite } from '../hooks/useWrite';
 import { bp, colors, tint } from '../app/tokens.stylex';
 import { animations, elevation, focus, nudge, surfaces, text } from '../lib/styles';
 import Button from './Button';
 import StatusPill from './StatusPill';
+import MoreLink from './MoreLink';
 
 const styles = stylex.create({
 	card: { display: 'flex', flexDirection: 'column', gap: 12, borderRadius: 24, padding: 20 },
@@ -60,6 +63,30 @@ const priceOf = (season: Season, yesCount: number): string | null => {
 };
 
 /**
+ * What the viewer still owes the season this one was copied from, or null.
+ *
+ * The same test the sign-up rule makes, so Join is held here rather than
+ * pressed and refused. Admins pass at the rule, so they pass here too.
+ */
+const useLastSeasonDebt = (season: Season, uid: string) => {
+	const { user } = useAuth();
+	const { debts } = useMySeasonDebts(uid);
+	const { seasons } = useSeasons();
+
+	const from = season.copiedFrom;
+	const isAdmin = user?.isAppAdmin === true || season.adminUids?.includes(uid);
+	const debt = from && !isAdmin ? debts.find(candidate => candidate.seasonId === from) : undefined;
+
+	if (!debt) return null;
+
+	return {
+		seasonId: debt.seasonId,
+		name: seasons.find(candidate => candidate.id === debt.seasonId)?.name ?? 'the last season',
+		outstanding: debt.outstanding,
+	};
+};
+
+/**
  * The question a season that is signing up puts to everybody: are you joining?
  *
  * Unanswered it is the whole card, so the answer can be given without leaving
@@ -92,6 +119,7 @@ const SignupCard = ({
 	const [changing, setChanging] = useState(false);
 
 	const price = priceOf(season, yesCount);
+	const owed = useLastSeasonDebt(season, uid);
 
 	const answer = async (status: SignupStatus) => {
 		const saved = await write(() => setSignup(season.id, uid, status), "Couldn't save your answer.");
@@ -144,10 +172,22 @@ const SignupCard = ({
 				{price && <p>{price}</p>}
 			</div>
 
-			<p {...stylex.props(text.note)}>Are you joining? The squad is whoever says yes.</p>
+			<p {...stylex.props(text.note)}>
+				{owed
+					? `You still owe ${owed.name} ${formatSek(owed.outstanding)}. You can join once an admin has marked it paid.`
+					: 'Are you joining? The squad is whoever says yes.'}
+			</p>
+
+			{owed && <MoreLink href={`/s/${owed.seasonId}/finances`}>Pay {owed.name}</MoreLink>}
 
 			<div {...stylex.props(styles.actions)}>
-				<Button variant='primary' size='lg' sx={styles.grow} onClick={() => answer('yes')}>
+				<Button
+					variant='primary'
+					size='lg'
+					sx={styles.grow}
+					disabled={Boolean(owed)}
+					onClick={() => answer('yes')}
+				>
 					Join
 				</Button>
 				<Button size='lg' sx={styles.grow} onClick={() => answer('no')}>

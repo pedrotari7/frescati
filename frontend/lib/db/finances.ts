@@ -1,5 +1,6 @@
 import {
 	addDoc,
+	collectionGroup,
 	deleteDoc,
 	deleteField,
 	getDocs,
@@ -86,6 +87,43 @@ export const subscribeToDebtors = (
 	onChange: (debtors: Debtor[]) => void,
 	onError: (error: Error) => void
 ): Unsubscribe => subscribeToCollection(debtorsCol(seasonId), asData<Debtor>(), onChange, onError);
+
+/** One season the signed-in player still owes money to, read off its debtor mark. */
+export interface SeasonDebt {
+	seasonId: string;
+	outstanding: number;
+}
+
+/**
+ * Every season the player still owes, off one listener over every season's marks.
+ *
+ * The lock is per season, and so is the notice under it, so once the next
+ * season is under way a debt left in the last one sat in books nobody opened
+ * again. This is what lets a season's home name it.
+ *
+ * Read off the marks rather than the charges because the mark is the answer
+ * already worked out: one document per season owed, none at all for a season
+ * paid up. The `where` is what makes the read legal, for the reason it is on
+ * `subscribeToMyWatching`. The season comes off the path,
+ * `seasons/{seasonId}/debtors/{uid}`.
+ */
+export const subscribeToMySeasonDebts = (
+	uid: string,
+	onChange: (debts: SeasonDebt[]) => void,
+	onError: (error: Error) => void
+): Unsubscribe =>
+	subscribeToCollection(
+		query(collectionGroup(getDb(), 'debtors'), where('uid', '==', uid)),
+		docs =>
+			docs.flatMap(mark => {
+				const seasonId = mark.ref.parent.parent?.id;
+				const { outstanding } = mark.data() as Debtor;
+
+				return seasonId && outstanding > 0 ? [{ seasonId, outstanding }] : [];
+			}),
+		onChange,
+		onError
+	);
 
 /** What one chase did, per person. Zero on both counts means it reached nobody. */
 export interface DuesReminderOutcome {
