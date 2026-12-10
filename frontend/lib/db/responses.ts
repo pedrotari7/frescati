@@ -99,6 +99,9 @@ export const setResponse = async (
 
 	await setDoc(ref, {
 		uid,
+		// Read by the collection-group queries that find answers by season, which
+		// cannot see the path. The rules refuse any other season's id.
+		seasonId,
 		status,
 		role,
 		// Keep the original signup time so changing your mind doesn't send an

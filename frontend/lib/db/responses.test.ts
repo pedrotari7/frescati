@@ -1,12 +1,14 @@
 const mockGetDocs = vi.fn();
+const mockGetDoc = vi.fn();
+const mockSetDoc = vi.fn();
 
 vi.mock('firebase/firestore', () => ({
 	getDocs: (...args: unknown[]) => mockGetDocs(...args),
 	onSnapshot: vi.fn(),
 	deleteDoc: vi.fn(),
 	deleteField: vi.fn(),
-	getDoc: vi.fn(),
-	setDoc: vi.fn(),
+	getDoc: (...args: unknown[]) => mockGetDoc(...args),
+	setDoc: (...args: unknown[]) => mockSetDoc(...args),
 	updateDoc: vi.fn(),
 }));
 
@@ -15,7 +17,8 @@ vi.mock('./paths', () => ({
 	responsesCol: (_seasonId: string, gameId: string) => ({ gameId }),
 }));
 
-import { fetchSeasonResponses } from './responses';
+import type { GameResponse } from '@shared/types';
+import { fetchSeasonResponses, setResponse } from './responses';
 
 /**
  * The one read in `lib/db` that paces itself.
@@ -47,6 +50,17 @@ const held = () => {
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	mockSetDoc.mockResolvedValue(undefined);
+});
+
+describe('setResponse', () => {
+	it('files the answer under its season', async () => {
+		const existingResponse = { uid: 'u1', status: 'out', role: 'member', respondedAt: '2026-12-01T10:00:00.000Z' };
+
+		await setResponse('s1', 'g1', 'u1', 'in', 'member', existingResponse as GameResponse);
+
+		expect(mockSetDoc.mock.calls[0][1]).toMatchObject({ seasonId: 's1' });
+	});
 });
 
 describe('fetchSeasonResponses', () => {
