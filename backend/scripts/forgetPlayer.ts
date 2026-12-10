@@ -10,8 +10,9 @@
  * *shared record*:
  *
  *   Erased: the Firebase Auth account and the address in it, the display name,
- *   the avatar, the device notes, every registered push token, and the free-text
- *   note on every response they ever wrote.
+ *   the avatar, the device notes, when they last opened the app, every
+ *   registered push token, and the free-text note on every response they ever
+ *   wrote.
  *
  *   Kept: the uid itself, wherever it appears in something more than one person
  *   took part in: `ratingLedger`, the generated lineups, the scoreboard's
@@ -47,7 +48,7 @@
 
 import { getAuth } from 'firebase-admin/auth';
 import { FieldValue } from 'firebase-admin/firestore';
-import type { Firestore, QueryDocumentSnapshot } from 'firebase-admin/firestore';
+import type { DocumentSnapshot, Firestore, QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import { counted, formatSek } from '../../shared/format';
 import { UsageError, runScript } from './lib/script';
 import type { ScriptContext } from './lib/script';
@@ -82,6 +83,8 @@ interface Plan {
 	profile: QueryDocumentSnapshot | null;
 	/** Fields on the profile that still hold something personal. */
 	profileFields: string[];
+	/** Their `presence/{uid}`, when they last opened the app, if there is one. */
+	presence: DocumentSnapshot | null;
 	tokens: QueryDocumentSnapshot[];
 	notes: QueryDocumentSnapshot[];
 	memberOf: QueryDocumentSnapshot[];
@@ -93,8 +96,9 @@ interface Plan {
 }
 
 const buildPlan = async (db: Firestore, uid: string): Promise<Plan> => {
-	const [profileSnap, tokensSnap, responsesSnap, seasonsSnap, kitSnap, duesSnap] = await Promise.all([
+	const [profileSnap, presenceSnap, tokensSnap, responsesSnap, seasonsSnap, kitSnap, duesSnap] = await Promise.all([
 		db.doc(`users/${uid}`).get(),
+		db.doc(`presence/${uid}`).get(),
 		db.collection(`users/${uid}/pushTokens`).get(),
 		// Every answer they ever gave, across every season, in one query, the
 		// same collection-group index the app's own "my answers" listener uses.
@@ -112,7 +116,9 @@ const buildPlan = async (db: Firestore, uid: string): Promise<Plan> => {
 
 	const profile = profileSnap.exists ? (profileSnap as QueryDocumentSnapshot) : null;
 
-	const profileFields = ['displayName', 'photoURL', 'client', 'email'].filter(field => {
+	// `lastSeenAt` is the visit stamp an older copy of the app may still have
+	// left on the profile. It lives in presence now, deleted below.
+	const profileFields = ['displayName', 'photoURL', 'client', 'email', 'lastSeenAt'].filter(field => {
 		const value = profile?.get(field);
 
 		// `displayName` is the one that can be *present but already cleared*, so
@@ -123,6 +129,7 @@ const buildPlan = async (db: Firestore, uid: string): Promise<Plan> => {
 	return {
 		profile,
 		profileFields,
+		presence: presenceSnap.exists ? presenceSnap : null,
 		tokens: tokensSnap.docs,
 		// Only the note is theirs to erase. The in/out is part of a headcount
 		// somebody organised a game around.
@@ -147,6 +154,7 @@ const describe = (plan: Plan, email: string | undefined, hasAccount: boolean): v
 	console.log('');
 	console.log(row('Firebase Auth', hasAccount ? `delete account${email ? ` (${email})` : ''}` : 'already gone'));
 	console.log(row('profile', describeProfile(plan)));
+	console.log(row('presence', plan.presence ? 'delete the last visit' : 'none'));
 	console.log(row('pushTokens', `${plan.tokens.length} to delete`));
 	console.log(row('responses', `${counted(plan.notes.length, 'note')} to clear`));
 	console.log(row('seasons', `member of ${plan.memberOf.length}, admin of ${plan.adminOf.length}`));
@@ -201,9 +209,12 @@ const apply = async (db: Firestore, plan: Plan, uid: string, hasAccount: boolean
 				photoURL: null,
 				client: FieldValue.delete(),
 				email: FieldValue.delete(),
+				lastSeenAt: FieldValue.delete(),
 			})
 		);
 	}
+
+	if (plan.presence) await enqueue(() => batch.delete(plan.presence!.ref));
 
 	for (const token of plan.tokens) await enqueue(() => batch.delete(token.ref));
 	for (const note of plan.notes) await enqueue(() => batch.update(note.ref, { note: FieldValue.delete() }));
@@ -249,6 +260,7 @@ export const main = async ({ db, projectId, dryRun, args }: ScriptContext) => {
 	const nothingToDo =
 		!hasAccount &&
 		plan.profileFields.length === 0 &&
+		!plan.presence &&
 		plan.tokens.length === 0 &&
 		plan.notes.length === 0 &&
 		plan.memberOf.length === 0 &&

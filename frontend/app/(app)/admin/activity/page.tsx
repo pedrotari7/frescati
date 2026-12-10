@@ -93,9 +93,6 @@ const SECTIONS: { key: VisitRecency; title: string; blurb: string; whenEmpty?: '
 	},
 ];
 
-/** A profile with its visit stamp, joined from `presence/{uid}` by uid. */
-type Visitor = Omit<AppUser, 'lastSeenAt'> & { lastSeenAt?: string };
-
 const ActivityAdminPage = () => {
 	const { user } = useAuth();
 
@@ -123,7 +120,7 @@ const Activity = () => {
 	const now = new Date();
 
 	const buckets = useMemo(() => {
-		const grouped: Record<VisitRecency, Visitor[]> = { thisWeek: [], thisMonth: [], dormant: [], never: [] };
+		const grouped: Record<VisitRecency, AppUser[]> = { thisWeek: [], thisMonth: [], dormant: [], never: [] };
 
 		// The stamp comes from presence and only from there. Whatever an older
 		// copy of the app left on the profile is replaced rather than read, so
@@ -157,7 +154,7 @@ const Activity = () => {
 	const missing = buckets.dormant.length + buckets.never.length;
 
 	const term = search.trim().toLowerCase();
-	const matching = (candidates: Visitor[]) =>
+	const matching = (candidates: AppUser[]) =>
 		term ? candidates.filter(candidate => (candidate.displayName ?? '').toLowerCase().includes(term)) : candidates;
 
 	return (
@@ -212,7 +209,7 @@ const Section = ({
 }: {
 	title: string;
 	blurb: string;
-	players: Visitor[];
+	players: AppUser[];
 	now: Date;
 	searched: boolean;
 }) => (
@@ -236,7 +233,7 @@ const Section = ({
  * gone quiet usually wants their record next, and this saves a trip through a
  * roster to reach it.
  */
-const PlayerRow = ({ player, now }: { player: Visitor; now: Date }) => (
+const PlayerRow = ({ player, now }: { player: AppUser; now: Date }) => (
 	<Link href={`/u/${player.uid}`} {...stylex.props(listRow, styles.row)}>
 		<Avatar displayName={player.displayName} photoURL={player.photoURL} />
 

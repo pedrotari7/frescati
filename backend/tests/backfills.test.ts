@@ -226,6 +226,75 @@ describe('backfill-presence', () => {
 		expect((await readPresence('anna'))?.lastSeenAt).toBe('2026-12-09T08:00:00.000Z');
 	});
 
+	/**
+	 * A copy of the app writing between the script's read and its writes. The
+	 * profile list is the read that matters, so the write lands the moment it
+	 * resolves, which is the window the preconditions exist to close.
+	 */
+	const racing = async (write: () => Promise<unknown>, run: () => Promise<void>) => {
+		const db = getDb();
+		const collection = db.collection.bind(db);
+		const spy = vi.spyOn(db, 'collection').mockImplementation(path => {
+			const ref = collection(path);
+			if (path !== 'users') return ref;
+
+			const get = ref.get.bind(ref);
+			ref.get = async () => {
+				const snapshot = await get();
+				await write();
+				return snapshot;
+			};
+			return ref;
+		});
+
+		try {
+			await run();
+		} finally {
+			spy.mockRestore();
+		}
+	};
+
+	it('leaves a profile stamped after it was read for the next run', async () => {
+		await writeUser('anna', { lastSeenAt: '2026-12-01T19:00:00.000Z' });
+
+		await racing(
+			() => getDb().doc('users/anna').update({ lastSeenAt: '2026-12-10T08:00:00.000Z' }),
+			() => backfillPresence(context())
+		);
+
+		expect((await readProfile('anna'))?.lastSeenAt).toBe('2026-12-10T08:00:00.000Z');
+		expect(output()).toContain('1 changed while this ran and were left alone');
+
+		await backfillPresence(context());
+
+		expect((await readPresence('anna'))?.lastSeenAt).toBe('2026-12-10T08:00:00.000Z');
+		expect(await readProfile('anna')).not.toHaveProperty('lastSeenAt');
+	});
+
+	it('does not move presence backwards over a visit stamped after it was read', async () => {
+		await writeUser('anna', { lastSeenAt: '2026-12-05T19:00:00.000Z' });
+		await getDb().doc('presence/anna').set({ uid: 'anna', lastSeenAt: '2026-12-01T19:00:00.000Z' });
+
+		await racing(
+			() => getDb().doc('presence/anna').set({ uid: 'anna', lastSeenAt: '2026-12-10T08:00:00.000Z' }),
+			() => backfillPresence(context())
+		);
+
+		expect((await readPresence('anna'))?.lastSeenAt).toBe('2026-12-10T08:00:00.000Z');
+		expect((await readProfile('anna'))?.lastSeenAt).toBe('2026-12-05T19:00:00.000Z');
+	});
+
+	it('does not overwrite a presence document created after it was read', async () => {
+		await writeUser('anna', { lastSeenAt: '2026-12-05T19:00:00.000Z' });
+
+		await racing(
+			() => getDb().doc('presence/anna').set({ uid: 'anna', lastSeenAt: '2026-12-10T08:00:00.000Z' }),
+			() => backfillPresence(context())
+		);
+
+		expect((await readPresence('anna'))?.lastSeenAt).toBe('2026-12-10T08:00:00.000Z');
+	});
+
 	it('has nothing to do when no profile carries the stamp', async () => {
 		await writeUser('anna');
 
