@@ -128,6 +128,44 @@ describe('onResponseWrite', () => {
 		expect((await readGame(SEASON_ID, GAME_ID))?.counts.playing).toBe(1);
 	});
 
+	// An installed copy of the app from before the field existed rewrites the
+	// whole document without it, and the backfill has nothing to say about
+	// answers written after it ran.
+	it('puts the season back on an answer written without one', async () => {
+		await writeSeason(SEASON_ID, { memberUids: [MEMBER], minPlayers: 1 });
+		await writeGame(SEASON_ID, GAME_ID);
+		const written = await writeResponse(SEASON_ID, GAME_ID, MEMBER, { status: 'in', role: 'member' });
+
+		await onResponseWrite.run(responseEvent(undefined, written));
+
+		const stored = await getDb().doc(`seasons/${SEASON_ID}/games/${GAME_ID}/responses/${MEMBER}`).get();
+		expect(stored.get('seasonId')).toBe(SEASON_ID);
+	});
+
+	it('does not stamp an answer that was deleted before the trigger got to it', async () => {
+		await writeSeason(SEASON_ID, { memberUids: [MEMBER], minPlayers: 1 });
+		await writeGame(SEASON_ID, GAME_ID);
+
+		await onResponseWrite.run(responseEvent(undefined, aResponse(MEMBER)));
+
+		const stored = await getDb().doc(`seasons/${SEASON_ID}/games/${GAME_ID}/responses/${MEMBER}`).get();
+		expect(stored.exists).toBe(false);
+	});
+
+	it('does nothing else when the only change is the season being stamped on', async () => {
+		await writeSeason(SEASON_ID, { memberUids: [MEMBER], minPlayers: 1 });
+		await writeGame(SEASON_ID, GAME_ID, { ...upcoming(), teamsGeneration: 4 });
+		await writeWatcher(WATCHER);
+		const sent = captureSends();
+		const before = aResponse(MEMBER, { status: 'in' });
+
+		await onResponseWrite.run(responseEvent(before, { ...before, seasonId: SEASON_ID }));
+
+		expect((await readGame(SEASON_ID, GAME_ID))?.teamsGeneration).toBe(4);
+		expect(enqueue).not.toHaveBeenCalled();
+		expect(sent).not.toHaveBeenCalled();
+	});
+
 	it('does nothing when the season is gone', async () => {
 		await writeGame(SEASON_ID, GAME_ID);
 

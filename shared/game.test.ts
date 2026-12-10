@@ -18,6 +18,7 @@ import {
 	groupGames,
 	isAbsent,
 	isConfirmed,
+	isSeasonStampOnly,
 	isWatchable,
 	hasBeenPlayed,
 	parseCount,
@@ -507,6 +508,41 @@ describe('getAvailabilityChange', () => {
 	// `onResponseWrite` build events without document data for exactly this.
 	it('reads nothing on either side as nothing having happened', () => {
 		expect(getAvailabilityChange(undefined, undefined)).toBe(null);
+	});
+});
+
+describe('isSeasonStampOnly', () => {
+	it('reads the season being added to an otherwise identical answer as a stamp', () => {
+		const r = response({ status: 'in', note: 'back by 7' });
+
+		expect(isSeasonStampOnly(r, { ...r, seasonId: 's' })).toBe(true);
+	});
+
+	it('reads anything else changing alongside the season as a real change', () => {
+		const r = response({ status: 'in' });
+
+		expect(isSeasonStampOnly(r, { ...r, seasonId: 's', status: 'out' })).toBe(false);
+		expect(isSeasonStampOnly(r, { ...r, seasonId: 's', note: 'late' })).toBe(false);
+	});
+
+	it('never reads a first answer or a delete as a stamp', () => {
+		const r = response({ seasonId: 's' });
+
+		expect(isSeasonStampOnly(undefined, r)).toBe(false);
+		expect(isSeasonStampOnly(r, undefined)).toBe(false);
+	});
+
+	it('does not read a season that was already there as being added', () => {
+		const r = response({ seasonId: 's' });
+
+		expect(isSeasonStampOnly(r, { ...r })).toBe(false);
+		expect(isSeasonStampOnly(r, { ...r, seasonId: 't' })).toBe(false);
+	});
+
+	it('does not read an answer that still has no season as stamped', () => {
+		const r = response({});
+
+		expect(isSeasonStampOnly(r, { ...r })).toBe(false);
 	});
 });
 
