@@ -8,8 +8,12 @@
  * that carry it. Until this has run, the season-scoped reads miss every answer
  * written before the field existed.
  *
- * Each update fires `onResponseWrite`, which recognises a stamp-only change and
- * does nothing else, so this does not recount games or notify anybody.
+ * Each update fires `onResponseWrite`. Filling in a missing season is a stamp-only
+ * change, which the trigger recognises and ignores. Correcting a wrong one is not,
+ * so that game is recounted and a team rebuild is queued. That is harmless, and
+ * none are expected, because the field is new and always written from the path.
+ *
+ * A response deleted mid-run fails its batch with NOT_FOUND. Rerunning recovers.
  *
  * Safe to run repeatedly: responses that already carry the right season are skipped.
  *
@@ -31,8 +35,10 @@ export const main = async ({ db, dryRun }: ScriptContext) => {
 
 	// responses -> game doc -> games collection -> season doc
 	const stale = responses.docs.flatMap(doc => {
-		const seasonId = doc.ref.parent.parent?.parent.parent?.id;
-		if (!seasonId) return [];
+		const game = doc.ref.parent.parent;
+		const season = game?.parent.parent;
+		if (game?.parent.id !== 'games' || season?.parent.id !== 'seasons') return [];
+		const seasonId = season.id;
 
 		return (doc.data() as { seasonId?: string }).seasonId === seasonId ? [] : [{ ref: doc.ref, seasonId }];
 	});
