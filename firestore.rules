@@ -378,6 +378,26 @@ service cloud.firestore {
       }
     }
 
+    // ── presence ─────────────────────────────────────────────────────────────
+    // When somebody last opened the app, `shared/visit.ts` says what counts.
+    // Its own collection rather than a field on the profile, because every
+    // client listens to the whole of `users`: a stamp there re-sent somebody's
+    // profile to every phone in the group each time they came back, and told
+    // all of them when they were last on. `/admin/activity` is the one screen
+    // that asks, so the owner and the app admins are the only readers.
+    //
+    // `uid` repeats the document id and is pinned to it, so a document can
+    // never claim to be somebody it is not filed under.
+    match /presence/{uid} {
+      allow read: if isSelf(uid) || isAppAdmin();
+      allow create, update: if isSelf(uid)
+                            && request.resource.data.keys().hasOnly(['uid', 'lastSeenAt'])
+                            && request.resource.data.uid == uid
+                            && request.resource.data.lastSeenAt is string
+                            && request.resource.data.lastSeenAt.size() <= 40;
+      allow delete: if false;
+    }
+
     // ── seasons ──────────────────────────────────────────────────────────────
     match /seasons/{seasonId} {
 

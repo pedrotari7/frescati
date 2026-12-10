@@ -8,6 +8,7 @@ import { deleteField, doc, getDoc, setDoc } from 'firebase/firestore';
 import { clearLocalData, getDb, getFirebaseAuth } from './firebaseClient';
 import { isStandalone, isVisible, thisDevice } from './device';
 import { captureError, setSentryUser } from './sentry';
+import { recordVisit } from './db/users';
 import type { AppUser, ClientInfo } from '@shared/types';
 import { normaliseNotificationPrefs } from '@shared/notifications';
 
@@ -88,18 +89,6 @@ const upsertUserDoc = async (user: AuthUser) => {
 			email: deleteField(),
 			photoURL: user.photoURL,
 			createdAt: existing?.createdAt ?? now,
-			// Loading the app is a visit, but only if it loaded where somebody
-			// could see it. A link cmd-clicked into a background tab, or an
-			// installed app woken behind the lock screen, is not somebody
-			// coming by, and stamping it here would be the loudest of the false
-			// positives `shared/visit.ts` exists to keep out. Left alone, the
-			// stamp stays where it was until `useLastSeen` sees the app reach
-			// the foreground for real.
-			//
-			// The `?? now` is only ever reached on a profile being created, and
-			// a first sign-in goes through a Google popup, which cannot happen
-			// on a page nobody is looking at.
-			lastSeenAt: isVisible() ? now : (existing?.lastSeenAt ?? now),
 			// Only ever echoed back, never raised: rules reject a client writing
 			// itself the badge. The admin SDK owns this field.
 			isAppAdmin: existing?.isAppAdmin ?? false,
@@ -113,6 +102,24 @@ const upsertUserDoc = async (user: AuthUser) => {
 		},
 		{ merge: true }
 	);
+
+	// Loading the app is a visit, but only if it loaded where somebody could
+	// see it. A link cmd-clicked into a background tab, or an installed app
+	// woken behind the lock screen, is not somebody coming by, and stamping it
+	// here would be the loudest of the false positives `shared/visit.ts` exists
+	// to keep out. Left alone, the stamp stays where it was until `useLastSeen`
+	// sees the app reach the foreground for real.
+	//
+	// A write of its own after the profile, never part of it. The stamp is in
+	// `presence/{uid}`, off the profile everybody downloads, and nothing on
+	// screen depends on it, so a failure here is reported and must not fail the
+	// sign-in it rode in on.
+	if (!isVisible()) return;
+
+	await recordVisit(user.uid, now).catch(error => {
+		console.error('Failed to record visit', error);
+		void captureError(error, { stage: 'recordVisit' });
+	});
 };
 
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
@@ -124,9 +131,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 	 * `onIdTokenChanged` fires on every token refresh as well as on sign-in,
 	 * and the refresh below forces one every ten minutes, so without this, a
 	 * tab left open all week re-read and rewrote the same document a thousand
-	 * times to change nothing. Nothing in the profile can move mid-session
-	 * except `lastSeenAt`, which `useLastSeen` now owns and stamps only on a
-	 * real return to the foreground.
+	 * times to change nothing. Nothing in the profile can move mid-session,
+	 * and the visit stamp, which can, is `useLastSeen`'s to move on a real
+	 * return to the foreground.
 	 */
 	const syncedUid = useRef<string | null>(null);
 

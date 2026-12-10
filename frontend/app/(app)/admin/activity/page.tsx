@@ -8,7 +8,7 @@ import type { VisitRecency } from '@shared/visit';
 import { DORMANT_DAYS, byLastSeen, visitRecency } from '@shared/visit';
 import { formatRelative } from '@shared/format';
 import { useAuth } from '../../../../lib/auth';
-import { useUsers } from '../../../../hooks/useData';
+import { usePresence, useUsers } from '../../../../hooks/useData';
 import PageShell from '../../../../components/PageShell';
 import AppAdminOnly from '../../../../components/AppAdminOnly';
 import Skeleton from '../../../../components/Skeleton';
@@ -75,10 +75,11 @@ const styles = stylex.create({
  * heading that vanished when the news was good would leave an admin unsure
  * whether it had been checked.
  *
- * `never` is the exception: it holds people no path through the app can
- * produce, since signing in writes the stamp and `set-admin` carries one
- * forward. Shown only when somebody is actually in it, so an impossible state
- * doesn't take up room on every visit.
+ * `never` is the exception. Signing in writes the stamp, and
+ * `backfill-presence` carried everybody's across from the profile, so the only
+ * people left in it had a profile made for them by `set-admin` and have not
+ * opened the app since. Shown only when somebody is actually in it, so a state
+ * that rare doesn't take up room on every visit.
  */
 const SECTIONS: { key: VisitRecency; title: string; blurb: string; whenEmpty?: 'hide' }[] = [
 	{ key: 'thisWeek', title: 'This week', blurb: 'Nobody has opened it since the last game.' },
@@ -92,29 +93,14 @@ const SECTIONS: { key: VisitRecency; title: string; blurb: string; whenEmpty?: '
 	},
 ];
 
+/** A profile with its visit stamp, joined from `presence/{uid}` by uid. */
+type Visitor = Omit<AppUser, 'lastSeenAt'> & { lastSeenAt?: string };
+
 const ActivityAdminPage = () => {
 	const { user } = useAuth();
-	const { users, loading } = useUsers();
-	const [search, setSearch] = useState('');
 
-	// One clock for the whole render, so two rows can't disagree about how long
-	// ago "7 days" was and land either side of a section boundary.
-	const now = new Date();
-
-	const buckets = useMemo(() => {
-		const grouped: Record<VisitRecency, AppUser[]> = { thisWeek: [], thisMonth: [], dormant: [], never: [] };
-
-		for (const candidate of [...users].sort(byLastSeen)) {
-			grouped[visitRecency(candidate.lastSeenAt, now)].push(candidate);
-		}
-
-		return grouped;
-		// `now` is a fresh object every render and would defeat the memo, but it
-		// only ever moves the boundary between two buckets by a few milliseconds,
-		// recomputing on it would be work to change nothing.
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [users]);
-
+	// Checked before anything subscribes, because the rules refuse the presence
+	// list to everybody else, and a refusal is an error report for nothing.
 	if (!user?.isAppAdmin) {
 		return (
 			<AppAdminOnly
@@ -124,7 +110,38 @@ const ActivityAdminPage = () => {
 		);
 	}
 
-	if (loading) {
+	return <Activity />;
+};
+
+const Activity = () => {
+	const { users, loading: usersLoading } = useUsers();
+	const { lastSeenByUid, loading: presenceLoading } = usePresence();
+	const [search, setSearch] = useState('');
+
+	// One clock for the whole render, so two rows can't disagree about how long
+	// ago "7 days" was and land either side of a section boundary.
+	const now = new Date();
+
+	const buckets = useMemo(() => {
+		const grouped: Record<VisitRecency, Visitor[]> = { thisWeek: [], thisMonth: [], dormant: [], never: [] };
+
+		// The stamp comes from presence and only from there. Whatever an older
+		// copy of the app left on the profile is replaced rather than read, so
+		// somebody nobody has a presence document for is "never", not stale.
+		const visitors = users.map(person => ({ ...person, lastSeenAt: lastSeenByUid.get(person.uid) }));
+
+		for (const candidate of visitors.sort(byLastSeen)) {
+			grouped[visitRecency(candidate.lastSeenAt, now)].push(candidate);
+		}
+
+		return grouped;
+		// `now` is a fresh object every render and would defeat the memo, but it
+		// only ever moves the boundary between two buckets by a few milliseconds,
+		// recomputing on it would be work to change nothing.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [users, lastSeenByUid]);
+
+	if (usersLoading || presenceLoading) {
 		return (
 			<PageShell title='Activity' backHref='/me'>
 				<Skeleton />
@@ -140,7 +157,7 @@ const ActivityAdminPage = () => {
 	const missing = buckets.dormant.length + buckets.never.length;
 
 	const term = search.trim().toLowerCase();
-	const matching = (candidates: AppUser[]) =>
+	const matching = (candidates: Visitor[]) =>
 		term ? candidates.filter(candidate => (candidate.displayName ?? '').toLowerCase().includes(term)) : candidates;
 
 	return (
@@ -195,7 +212,7 @@ const Section = ({
 }: {
 	title: string;
 	blurb: string;
-	players: AppUser[];
+	players: Visitor[];
 	now: Date;
 	searched: boolean;
 }) => (
@@ -219,7 +236,7 @@ const Section = ({
  * gone quiet usually wants their record next, and this saves a trip through a
  * roster to reach it.
  */
-const PlayerRow = ({ player, now }: { player: AppUser; now: Date }) => (
+const PlayerRow = ({ player, now }: { player: Visitor; now: Date }) => (
 	<Link href={`/u/${player.uid}`} {...stylex.props(listRow, styles.row)}>
 		<Avatar displayName={player.displayName} photoURL={player.photoURL} />
 

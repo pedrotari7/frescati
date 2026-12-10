@@ -6,6 +6,7 @@ import { main as backfillLedgerSeed } from '../scripts/backfillLedgerSeed';
 import { main as backfillLedgerTeams } from '../scripts/backfillLedgerTeams';
 import { main as backfillMotmTurnout } from '../scripts/backfillMotmTurnout';
 import { main as backfillMotmVoters } from '../scripts/backfillMotmVoters';
+import { main as backfillPresence } from '../scripts/backfillPresence';
 import { main as backfillRecapReady } from '../scripts/backfillRecapReady';
 import { main as backfillResponseSeason } from '../scripts/backfillResponseSeason';
 import * as push from '../src/lib/push';
@@ -185,6 +186,62 @@ describe('backfill-response-season', () => {
 		await backfillResponseSeason(context({ dryRun: true }));
 
 		expect((await getDb().doc(responsePath).get()).get('seasonId')).toBeUndefined();
+		expect(output()).toContain('Dry run, nothing written.');
+	});
+});
+
+describe('backfill-presence', () => {
+	const readPresence = async (uid: string) => (await getDb().doc(`presence/${uid}`).get()).data();
+	const readProfile = async (uid: string) => (await getDb().doc(`users/${uid}`).get()).data();
+
+	it('moves the stamp off the profile and into presence', async () => {
+		await writeUser('anna', { lastSeenAt: '2026-12-01T19:00:00.000Z' });
+
+		await backfillPresence(context());
+
+		expect(await readPresence('anna')).toEqual({ uid: 'anna', lastSeenAt: '2026-12-01T19:00:00.000Z' });
+		expect(await readProfile('anna')).not.toHaveProperty('lastSeenAt');
+		expect((await readProfile('anna'))?.displayName).toBe('Test Player');
+	});
+
+	// A copy of the app that has already updated writes presence directly, so
+	// what is left on the profile can only be older. Copying it across would
+	// move somebody's last visit backwards.
+	it('keeps a later stamp presence already holds, and still clears the profile', async () => {
+		await writeUser('anna', { lastSeenAt: '2026-12-01T19:00:00.000Z' });
+		await getDb().doc('presence/anna').set({ uid: 'anna', lastSeenAt: '2026-12-09T08:00:00.000Z' });
+
+		await backfillPresence(context());
+
+		expect((await readPresence('anna'))?.lastSeenAt).toBe('2026-12-09T08:00:00.000Z');
+		expect(await readProfile('anna')).not.toHaveProperty('lastSeenAt');
+	});
+
+	it('replaces an earlier stamp in presence with the later one on the profile', async () => {
+		await writeUser('anna', { lastSeenAt: '2026-12-09T08:00:00.000Z' });
+		await getDb().doc('presence/anna').set({ uid: 'anna', lastSeenAt: '2026-12-01T19:00:00.000Z' });
+
+		await backfillPresence(context());
+
+		expect((await readPresence('anna'))?.lastSeenAt).toBe('2026-12-09T08:00:00.000Z');
+	});
+
+	it('has nothing to do when no profile carries the stamp', async () => {
+		await writeUser('anna');
+
+		await backfillPresence(context());
+
+		expect(output()).toContain('Nothing to do.');
+		expect(await readPresence('anna')).toBeUndefined();
+	});
+
+	it('writes nothing on a dry run', async () => {
+		await writeUser('anna', { lastSeenAt: '2026-12-01T19:00:00.000Z' });
+
+		await backfillPresence(context({ dryRun: true }));
+
+		expect(await readPresence('anna')).toBeUndefined();
+		expect((await readProfile('anna'))?.lastSeenAt).toBe('2026-12-01T19:00:00.000Z');
 		expect(output()).toContain('Dry run, nothing written.');
 	});
 });

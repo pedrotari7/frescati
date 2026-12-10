@@ -151,14 +151,12 @@ export interface AppUser {
 	photoURL: string | null;
 	createdAt: string;
 	/**
-	 * The last time they opened the app and could actually see it.
-	 *
-	 * Moved on arrival only, on a foreground load and on every return from the
-	 * background afterwards, never on a timer, so a suspended installed app or
-	 * a tab left open behind forty others cannot keep somebody looking active
-	 * long after they stopped turning up. `shared/visit.ts` holds the rule.
+	 * @deprecated The visit stamp lives in `presence/{uid}` now, see `Presence`.
+	 * Only an installed copy of the app from before the move still writes it
+	 * here, and `backfill-presence` moves whatever it left across. Nothing reads
+	 * it.
 	 */
-	lastSeenAt: string;
+	lastSeenAt?: string;
 	/**
 	 * Display mirror of the `admin` custom claim. NOT the source of truth.
 	 * Security rules read `request.auth.token.admin`.
@@ -179,6 +177,24 @@ export interface AppUser {
 	 * first one.
 	 */
 	recapsWatched?: string[];
+}
+
+/**
+ * The last time somebody opened the app and could actually see it, at
+ * `presence/{uid}`.
+ *
+ * Moved on arrival only, on a foreground load and on every return from the
+ * background afterwards, never on a timer, so a suspended installed app or a
+ * tab left open behind forty others cannot keep somebody looking active long
+ * after they stopped turning up. `shared/visit.ts` holds the rule.
+ *
+ * Off the profile because every client listens to the whole of `users`, so a
+ * stamp there re-sent the profile to every phone in the group on each visit.
+ * Readable by its owner and app admins only. `uid` repeats the document id.
+ */
+export interface Presence {
+	uid: string;
+	lastSeenAt: string;
 }
 
 export interface PushToken {

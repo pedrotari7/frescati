@@ -1,9 +1,9 @@
-import { arrayUnion, updateDoc } from 'firebase/firestore';
+import { arrayUnion, setDoc, updateDoc } from 'firebase/firestore';
 import type { DocumentData, Unsubscribe } from 'firebase/firestore';
-import type { AppUser, NotificationPrefs } from '@shared/types';
+import type { AppUser, NotificationPrefs, Presence } from '@shared/types';
 import { normaliseNotificationPrefs } from '@shared/notifications';
 import { byDisplayName } from '@shared/format';
-import { userDoc, usersCol } from './paths';
+import { presenceCol, presenceDoc, userDoc, usersCol } from './paths';
 import { subscribeToCollection, subscribeToDoc } from './subscribe';
 
 /** The document id *is* the uid. Trust it over a field that could be missing. */
@@ -45,16 +45,33 @@ export const setNotificationPrefs = (uid: string, notificationPrefs: Notificatio
 	updateDoc(userDoc(uid), { notificationPrefs: normaliseNotificationPrefs(notificationPrefs) });
 
 /**
- * Move somebody's last-visit stamp forward. Self-written, like the rest of the
- * profile, `shared/visit.ts` says what counts as a visit and `useLastSeen`
- * decides when one has happened.
+ * Move somebody's last-visit stamp forward. Self-written, `shared/visit.ts` says
+ * what counts as a visit and `useLastSeen` decides when one has happened.
  *
- * An `updateDoc` rather than a merge, deliberately: this must never be the
- * write that creates a profile. A document holding a timestamp and nothing else
- * would be a nameless row in every roster in the app, and `upsertUserDoc` has
- * already run by the time anything here fires.
+ * A whole-document `setDoc`, because the document is nothing but the stamp and
+ * the first visit is the one that creates it. It used to be an `updateDoc` on
+ * the profile, where a write that created the document would have left a
+ * nameless row in every roster. Presence is in no roster, so that can't happen.
  */
-export const recordVisit = (uid: string, at: string) => updateDoc(userDoc(uid), { lastSeenAt: at });
+export const recordVisit = (uid: string, at: string) => setDoc(presenceDoc(uid), { uid, lastSeenAt: at });
+
+/**
+ * When everybody last came by, keyed by uid, for `/admin/activity` and nothing
+ * else. The rules refuse this list to anybody but an app admin.
+ *
+ * Keyed on the document id rather than the `uid` field, for the reason
+ * `toUser` gives.
+ */
+export const subscribeToPresence = (
+	onChange: (byUid: Map<string, string>) => void,
+	onError: (error: Error) => void
+): Unsubscribe =>
+	subscribeToCollection<[string, string]>(
+		presenceCol(),
+		docs => docs.map(d => [d.id, (d.data() as Presence).lastSeenAt]),
+		entries => onChange(new Map(entries)),
+		onError
+	);
 
 /**
  * This player reached the last slide of a season's recap, so it stops taking

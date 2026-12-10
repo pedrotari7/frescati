@@ -47,6 +47,7 @@ Mobile-first PWA for running a recurring football group. A **season** defines a 
 users/{uid}                                  profile + notificationPrefs + client + rating (function-owned)
 users/{uid}/pushTokens/{token}               FCM registration tokens, private to their owner
 users/{uid}/private/payment                  an admin's Swish number, readable by its owner and app admins
+presence/{uid}                               lastSeenAt, when they last opened the app. Readable by its owner and app admins
 seasons/{seasonId}                           slot, venue, minPlayers, balance, fees, memberUids[], adminUids[]
 seasons/{seasonId}/signups/{uid}                status: 'yes'|'no'. Who is joining a season still signing up (`draft`)
 seasons/{seasonId}/kit/{itemId}              a ball, the vests: name, kind, holderUid
