@@ -1338,7 +1338,9 @@ export const seedScenario = async (scenario: Scenario, origin: string, runId: st
 		documents.push(batch => batch.set(gameRef, { ...gameData, ...(open ? { motmVotingUntilMillis: open } : {}) }));
 
 		for (const response of entry.responses) {
-			documents.push(batch => batch.set(gameRef.collection('responses').doc(response.uid), response));
+			documents.push(batch =>
+				batch.set(gameRef.collection('responses').doc(response.uid), { ...response, seasonId: entry.season.id })
+			);
 		}
 
 		// The id is the uid, that is what `getWatcherUids` reads, and what the

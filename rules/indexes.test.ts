@@ -93,6 +93,15 @@ const COMPOSITE_QUERIES: Query[] = [
 			{ fieldPath: 'createdAt', order: 'DESCENDING' },
 		],
 	},
+	{
+		where: 'useMyResponses.ts: my answers in one season',
+		collectionGroup: 'responses',
+		queryScope: 'COLLECTION_GROUP',
+		fields: [
+			{ fieldPath: 'uid', order: 'ASCENDING' },
+			{ fieldPath: 'seasonId', order: 'ASCENDING' },
+		],
+	},
 ];
 
 /**
@@ -143,6 +152,24 @@ describe("the collection-group read of one player's answers", () => {
 	});
 
 	it('is still indexed within one game, which is how the roster is read', () => {
+		expect(override()?.indexes).toContainEqual({ order: 'ASCENDING', queryScope: 'COLLECTION' });
+	});
+});
+
+describe("the collection-group read of one season's answers", () => {
+	/**
+	 * A response names its season, so one season's answers can be read without
+	 * walking its games. Collection-group scope on `seasonId` is the part that
+	 * has to be declared, for the same reason as `uid` above.
+	 */
+	const override = () =>
+		config.fieldOverrides.find(entry => entry.collectionGroup === 'responses' && entry.fieldPath === 'seasonId');
+
+	it('is indexed across every season', () => {
+		expect(override()?.indexes).toContainEqual({ order: 'ASCENDING', queryScope: 'COLLECTION_GROUP' });
+	});
+
+	it('is still indexed within one game', () => {
 		expect(override()?.indexes).toContainEqual({ order: 'ASCENDING', queryScope: 'COLLECTION' });
 	});
 });
