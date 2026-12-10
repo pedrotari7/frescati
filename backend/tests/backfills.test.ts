@@ -7,6 +7,7 @@ import { main as backfillLedgerTeams } from '../scripts/backfillLedgerTeams';
 import { main as backfillMotmTurnout } from '../scripts/backfillMotmTurnout';
 import { main as backfillMotmVoters } from '../scripts/backfillMotmVoters';
 import { main as backfillRecapReady } from '../scripts/backfillRecapReady';
+import { main as backfillResponseSeason } from '../scripts/backfillResponseSeason';
 import * as push from '../src/lib/push';
 import type { ScriptContext } from '../scripts/lib/script';
 import {
@@ -132,6 +133,48 @@ describe('backfill-kickoff-millis', () => {
 
 		const game = await getDb().doc(`seasons/${SEASON_ID}/games/${GAME_ID}`).get();
 		expect(game.get('kickoffMillis')).toBe(1);
+		expect(output()).toContain('Dry run, nothing written.');
+	});
+});
+
+describe('backfill-response-season', () => {
+	const responsePath = `seasons/${SEASON_ID}/games/${GAME_ID}/responses/anna`;
+
+	beforeEach(async () => {
+		await writeSeason(SEASON_ID);
+		await writeGame(SEASON_ID, GAME_ID);
+	});
+
+	it('fills in the season on an answer that predates the field', async () => {
+		await getDb().doc(responsePath).set({ status: 'in', role: 'member' });
+
+		await backfillResponseSeason(context());
+
+		expect((await getDb().doc(responsePath).get()).get('seasonId')).toBe(SEASON_ID);
+	});
+
+	it('corrects a season that does not match the path', async () => {
+		await getDb().doc(responsePath).set({ status: 'in', role: 'member', seasonId: 'other' });
+
+		await backfillResponseSeason(context());
+
+		expect((await getDb().doc(responsePath).get()).get('seasonId')).toBe(SEASON_ID);
+	});
+
+	it('leaves answers that already agree alone', async () => {
+		await getDb().doc(responsePath).set({ status: 'in', role: 'member', seasonId: SEASON_ID });
+
+		await backfillResponseSeason(context());
+
+		expect(output()).toContain('Nothing to do.');
+	});
+
+	it('writes nothing on a dry run', async () => {
+		await getDb().doc(responsePath).set({ status: 'in', role: 'member' });
+
+		await backfillResponseSeason(context({ dryRun: true }));
+
+		expect((await getDb().doc(responsePath).get()).get('seasonId')).toBeUndefined();
 		expect(output()).toContain('Dry run, nothing written.');
 	});
 });
