@@ -23,6 +23,14 @@
 				{ "fieldPath": "status", "order": "ASCENDING" },
 				{ "fieldPath": "createdAt", "order": "DESCENDING" }
 			]
+		},
+		{
+			"collectionGroup": "responses",
+			"queryScope": "COLLECTION_GROUP",
+			"fields": [
+				{ "fieldPath": "uid", "order": "ASCENDING" },
+				{ "fieldPath": "seasonId", "order": "ASCENDING" }
+			]
 		}
 	],
 	"fieldOverrides": [
@@ -39,6 +47,14 @@
 		{
 			"collectionGroup": "responses",
 			"fieldPath": "uid",
+			"indexes": [
+				{ "order": "ASCENDING", "queryScope": "COLLECTION" },
+				{ "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+			]
+		},
+		{
+			"collectionGroup": "responses",
+			"fieldPath": "seasonId",
 			"indexes": [
 				{ "order": "ASCENDING", "queryScope": "COLLECTION" },
 				{ "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
