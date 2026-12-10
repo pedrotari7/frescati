@@ -52,6 +52,27 @@ describe('AppDataProvider', () => {
 		expect(result.current[2].usersByUid).toBe(result.current[0].usersByUid);
 	});
 
+	it('builds the map once per users snapshot however many screens read it', () => {
+		const people = [anna, marco];
+		const mapSpy = vi.spyOn(people, 'map');
+		subscribeToUsers.mockImplementation(onChange => {
+			onChange(people);
+			return vi.fn();
+		});
+
+		renderHook(() => [useUsersByUid(), useUsersByUid(), useUsersByUid()], { wrapper });
+
+		expect(mapSpy).toHaveBeenCalledTimes(1);
+	});
+
+	it('reports loading until the users arrive', () => {
+		subscribeToUsers.mockImplementation(() => vi.fn());
+
+		const { result } = renderHook(() => useUsersByUid(), { wrapper });
+
+		expect(result.current.loading).toBe(true);
+	});
+
 	it('opens one seasons listener however many screens read it', () => {
 		const { result } = renderHook(() => [useSeasons(), useSeasons(), useSeasons()], { wrapper });
 

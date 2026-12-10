@@ -291,9 +291,14 @@ export const useUsersByUid = () => {
 	const shared = useContext(AppDataContext);
 	const { users, loading, error } = useUsers();
 
-	const ownMap = useMemo(() => new Map(users.map(person => [person.uid, person])), [users]);
+	// Under the provider the map already exists, so building another per reader would
+	// be the work the provider is there to remove.
+	const usersByUid = useMemo(
+		() => (shared ? shared.usersByUid : new Map(users.map(person => [person.uid, person]))),
+		[shared, users]
+	);
 
-	return { users, usersByUid: shared ? shared.usersByUid : ownMap, loading, error };
+	return { users, usersByUid, loading, error };
 };
 
 export const useTournamentTeams = (seasonId: string | null, gameId: string | null) => {
