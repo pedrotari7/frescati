@@ -987,8 +987,8 @@ service cloud.firestore {
                    // writes the whole document, so a key it may not send is a
                    // key it cannot preserve. Setting or changing one is still
                    // refused below, which is why this bound is the only thing
-                   // this function has to say about it: a season admin writes
-                   // through their own rule and doesn't come past here at all.
+                   // this function has to say about it: a season admin's write
+                   // passes through here too, and may set the mark.
                    && request.resource.data.get('absent', false) is bool
                    && request.resource.data.get('note', '') is string
                    && request.resource.data.get('note', '').size() <= 280

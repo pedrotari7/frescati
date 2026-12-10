@@ -1916,6 +1916,12 @@ describe('responses', () => {
 		await assertSucceeds(updateDoc(doc(authed(SEASON_ADMIN), responseDoc(MEMBER)), { absent: true }));
 	});
 
+	it('lets a season admin mark a no-show on an answer that names its season', async () => {
+		await setDoc(doc(authed(MEMBER), responseDoc(MEMBER)), aResponse(MEMBER, 'member', { seasonId: SEASON }));
+
+		await assertSucceeds(updateDoc(doc(authed(SEASON_ADMIN), responseDoc(MEMBER)), { absent: true }));
+	});
+
 	/**
 	 * The admin rule was a bare `write`, so it skipped every bound the two rules
 	 * above apply. These are the three that matter once something reads back what

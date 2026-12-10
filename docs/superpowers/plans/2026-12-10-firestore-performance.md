@@ -155,7 +155,7 @@
 
 - Produces: `useMyResponses(seasonId: string | null)`, with the same return shape as before.
 
-- [ ] **Step 0 (gate):** Confirm that PR A is deployed, that the backfill has run for real, and that both indexes are Enabled. Stop if any of the three is not true.
+- [ ] **Step 0 (gate):** Confirm that PR A is deployed, that the backfill has run for real, and that both indexes are Enabled. Run `pnpm --filter backend backfill-response-season --dry-run` again right before merging PR B. It must report 0 missing and 0 wrong. If it does not, run it for real first, which closes any leak path, including a transient error in the stamp itself. Stop if any of these is not true.
 - [ ] **Step 1: Write the failing tests:**
     - `it('asks for my answers in this season only')`: assert that `where` was called with `('uid', '==', uid)` and `('seasonId', '==', 's1')`.
     - `it('asks for nothing without a season')`: with `null`, `onSnapshot` is not called.

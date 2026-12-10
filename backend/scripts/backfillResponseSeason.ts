@@ -10,8 +10,10 @@
  *
  * Each update fires `onResponseWrite`. Filling in a missing season is a stamp-only
  * change, which the trigger recognises and ignores. Correcting a wrong one is not,
- * so that game is recounted and a team rebuild is queued. That is harmless, and
- * none are expected, because the field is new and always written from the path.
+ * so that game is recounted and a team rebuild is queued, which on a played game
+ * with no confirmed result and no hand-edited lineup can re-pick or clear the
+ * lineup. None are expected, because the field is new and always written from the
+ * path. The report counts them apart so a non-zero number can be looked at first.
  *
  * A response deleted mid-run fails its batch with NOT_FOUND. Rerunning recovers.
  *
@@ -40,10 +42,15 @@ export const main = async ({ db, dryRun }: ScriptContext) => {
 		if (game?.parent.id !== 'games' || season?.parent.id !== 'seasons') return [];
 		const seasonId = season.id;
 
-		return (doc.data() as { seasonId?: string }).seasonId === seasonId ? [] : [{ ref: doc.ref, seasonId }];
+		return (doc.data() as { seasonId?: string }).seasonId === seasonId
+			? []
+			: [{ ref: doc.ref, seasonId, has: 'seasonId' in doc.data() }];
 	});
 
-	console.log(`${responses.size} responses, ${stale.length} needing seasonId.`);
+	const wrong = stale.filter(item => item.has).length;
+	const missing = stale.length - wrong;
+
+	console.log(`${responses.size} responses: ${missing} missing a season, ${wrong} filed under the wrong one.`);
 
 	if (stale.length === 0) {
 		console.log('Nothing to do.');
