@@ -331,6 +331,27 @@ export const getAvailabilityChange = (
 };
 
 /**
+ * Whether a response write only added the season to an answer that was
+ * otherwise left exactly as it was.
+ *
+ * That is the trigger stamping `seasonId` onto an answer an older copy of the
+ * app wrote without it, or the backfill doing the same to a historic one.
+ * Neither says anything about the game, and treating them as an answer would
+ * recount, rebuild teams and push watchers for every document stamped.
+ *
+ * Response values are flat, so comparing key by key is a deep comparison.
+ */
+export const isSeasonStampOnly = (before: GameResponse | undefined, after: GameResponse | undefined): boolean => {
+	if (!before || !after || before.seasonId !== undefined || after.seasonId === undefined) return false;
+
+	const { seasonId: _stamp, ...rest } = after;
+	const kept = rest as Record<string, unknown>;
+	const earlier = before as unknown as Record<string, unknown>;
+
+	return [...new Set([...Object.keys(earlier), ...Object.keys(kept)])].every(key => earlier[key] === kept[key]);
+};
+
+/**
  * Recompute a game's counters from its responses. Lives here so the Cloud
  * Function and any client-side preview can never drift apart.
  *

@@ -1,7 +1,7 @@
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { logger } from 'firebase-functions';
 import type { AvailabilityChange, GameResponse, Season } from '../../shared/types';
-import { getAvailabilityChange, getGameLifecycle, isWatchable } from '../../shared/game';
+import { getAvailabilityChange, getGameLifecycle, isSeasonStampOnly, isWatchable } from '../../shared/game';
 import { formatGameWhen } from '../../shared/format';
 import { db, REGION } from './lib/firebase';
 import { getDisplayName, getGame, getSeason, getWatcherUids } from './lib/data';
@@ -105,6 +105,22 @@ const notifyWatchers = async ({
 };
 
 /**
+ * Writes the season onto a response that lacks it.
+ *
+ * The answer can be withdrawn between the event and this write, and `update`
+ * would then fail with NOT_FOUND. A deleted answer has nothing to stamp, and
+ * recreating it would put back a response nobody gave, so that case is let go.
+ * Anything else propagates as usual.
+ */
+const stampSeason = async (seasonId: string, gameId: string, uid: string): Promise<void> => {
+	try {
+		await db.doc(`seasons/${seasonId}/games/${gameId}/responses/${uid}`).update({ seasonId });
+	} catch (error) {
+		if ((error as { code?: unknown }).code !== 5) throw error;
+	}
+};
+
+/**
  * Keeps `counts` and `atRisk` on the game document in step with its responses.
  *
  * These live on the parent so the games list is a single query instead of one
@@ -132,10 +148,14 @@ export const onResponseWrite = onDocumentWritten(
 	{ document: 'seasons/{seasonId}/games/{gameId}/responses/{uid}', region: REGION, secrets: EMAIL_SECRETS },
 	instrument('onResponseWrite', async event => {
 		const { seasonId, gameId, uid } = event.params;
-		const change = getAvailabilityChange(
-			event.data?.before.data() as GameResponse | undefined,
-			event.data?.after.data() as GameResponse | undefined
-		);
+		const before = event.data?.before.data() as GameResponse | undefined;
+		const after = event.data?.after.data() as GameResponse | undefined;
+
+		// Our own stamp below, or the backfill's. It changes nothing about the
+		// game, and this early return is what keeps the write-back from looping.
+		if (isSeasonStampOnly(before, after)) return;
+
+		const change = getAvailabilityChange(before, after);
 
 		// Read outside the transaction: the season isn't part of the contended
 		// state, and enrolling it would make every roster edit abort a recount.
@@ -169,5 +189,13 @@ export const onResponseWrite = onDocumentWritten(
 				playing: result.counts.playing,
 			});
 		}
+
+		// Installed copies of the app from before `seasonId` existed keep
+		// rewriting whole documents without it, so it is put back here. That
+		// writes to the document this fires on, which `confirmOverride` avoids
+		// by staying derived. It is safe here because the write comes back as
+		// a stamp-only change and returns at the top. Last, so a failure
+		// above does not leave the stamp hiding a recount that never ran.
+		if (after && after.seasonId === undefined) await stampSeason(seasonId, gameId, uid);
 	})
 );
