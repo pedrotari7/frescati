@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useContext, useMemo } from 'react';
 import type {
 	AppUser,
 	Debtor,
@@ -44,6 +44,7 @@ import { subscribeToMotm, subscribeToMotmVoters, subscribeToMyMotmVote } from '.
 import { subscribeToReceipts } from '../lib/db/receipts';
 import { subscribeToPayment } from '../lib/db/payment';
 import { subscribeToUser, subscribeToUsers } from '../lib/db/users';
+import { AppDataContext } from '../components/AppDataProvider';
 import { useFirestoreSubscription } from './useFirestoreSubscription';
 
 const NO_SEASONS: Season[] = [];
@@ -61,13 +62,20 @@ const NO_EXPENSES: Expense[] = [];
 const NO_RECEIPTS: Receipt[] = [];
 const NO_SEASON_DEBTS: SeasonDebt[] = [];
 
+/**
+ * Every season. Inside `AppDataProvider` this reads the app's one copy and
+ * passes `null` to its own subscription, since hooks cannot be conditional.
+ */
 export const useSeasons = () => {
+	const shared = useContext(AppDataContext);
 	const { data, loading, error } = useFirestoreSubscription<Season[]>(
 		NO_SEASONS,
-		(onChange, onError) => subscribeToSeasons(onChange, onError),
-		[],
+		shared ? null : (onChange, onError) => subscribeToSeasons(onChange, onError),
+		[Boolean(shared)],
 		'seasons'
 	);
+
+	if (shared) return { seasons: shared.seasons, loading: shared.seasonsLoading, error: shared.seasonsError };
 
 	return { seasons: data, loading, error };
 };
@@ -252,13 +260,17 @@ export const useReceipts = (seasonId: string | null, squad: boolean) => {
 	return { receipts: data, loading, error };
 };
 
+/** Every profile. Reads the provider's copy when there is one, like `useSeasons`. */
 export const useUsers = () => {
+	const shared = useContext(AppDataContext);
 	const { data, loading, error } = useFirestoreSubscription<AppUser[]>(
 		NO_USERS,
-		(onChange, onError) => subscribeToUsers(onChange, onError),
-		[],
+		shared ? null : (onChange, onError) => subscribeToUsers(onChange, onError),
+		[Boolean(shared)],
 		'users'
 	);
+
+	if (shared) return { users: shared.users, loading: shared.usersLoading, error: shared.usersError };
 
 	return { users: data, loading, error };
 };
@@ -276,11 +288,12 @@ export const useUsers = () => {
  * three of the callers gate a skeleton on it.
  */
 export const useUsersByUid = () => {
+	const shared = useContext(AppDataContext);
 	const { users, loading, error } = useUsers();
 
-	const usersByUid = useMemo(() => new Map(users.map(person => [person.uid, person])), [users]);
+	const ownMap = useMemo(() => new Map(users.map(person => [person.uid, person])), [users]);
 
-	return { users, usersByUid, loading, error };
+	return { users, usersByUid: shared ? shared.usersByUid : ownMap, loading, error };
 };
 
 export const useTournamentTeams = (seasonId: string | null, gameId: string | null) => {
