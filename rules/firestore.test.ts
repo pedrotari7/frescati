@@ -1750,6 +1750,37 @@ describe('the calendar feed token', () => {
 });
 
 describe('responses', () => {
+	it('takes an answer that names its own season', async () => {
+		await assertSucceeds(
+			setDoc(doc(authed(MEMBER), responseDoc(MEMBER)), aResponse(MEMBER, 'member', { seasonId: SEASON }))
+		);
+	});
+
+	it('refuses an answer filed under another season', async () => {
+		await assertFails(
+			setDoc(
+				doc(authed(MEMBER), responseDoc(MEMBER)),
+				aResponse(MEMBER, 'member', { seasonId: 'some-other-season' })
+			)
+		);
+	});
+
+	it('still takes an answer with no season, from an older copy of the app', async () => {
+		await assertSucceeds(setDoc(doc(authed(MEMBER), responseDoc(MEMBER)), aResponse(MEMBER, 'member')));
+	});
+
+	it('refuses a season admin filing an answer under another season', async () => {
+		await assertFails(
+			setDoc(
+				doc(authed(SEASON_ADMIN), responseDoc(EXTRA)),
+				aResponse(EXTRA, 'extra', { seasonId: 'some-other-season' })
+			)
+		);
+		await assertSucceeds(
+			setDoc(doc(authed(SEASON_ADMIN), responseDoc(EXTRA)), aResponse(EXTRA, 'extra', { seasonId: SEASON }))
+		);
+	});
+
 	it('lets a member say they are in', async () => {
 		await assertSucceeds(setDoc(doc(authed(MEMBER), responseDoc(MEMBER)), aResponse(MEMBER, 'member')));
 	});
