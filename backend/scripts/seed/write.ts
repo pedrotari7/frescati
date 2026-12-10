@@ -29,6 +29,7 @@ import type {
 	Payee,
 	NotificationPrefs,
 	PlayerRating,
+	Presence,
 	PushToken,
 	RatingLedgerEntry,
 	Season,
@@ -1189,9 +1190,6 @@ const buildProfiles = (
 			displayName: member.displayName,
 			photoURL: photoFor(member),
 			createdAt: addHours(now, -24 * 400),
-			// Staggered, but from the key rather than the clock, two seed runs on the
-			// same day should produce the same database.
-			lastSeenAt: addHours(now, -VISIT_HOURS_AGO[hashSeed(`visit:${member.key}`) % VISIT_HOURS_AGO.length]),
 			isAppAdmin,
 			// The app admin keeps every kind on: they are the only person the
 			// new-player notice is sent to, and a seeded database where nobody can
@@ -1203,8 +1201,16 @@ const buildProfiles = (
 			...(rating ? { rating } : {}),
 		};
 
+		// Staggered, but from the key rather than the clock, two seed runs on the
+		// same day should produce the same database.
+		const presence: Presence = {
+			uid,
+			lastSeenAt: addHours(now, -VISIT_HOURS_AGO[hashSeed(`visit:${member.key}`) % VISIT_HOURS_AGO.length]),
+		};
+
 		return [
 			(batch: WriteBatch) => batch.set(db().doc(`users/${uid}`), profile),
+			(batch: WriteBatch) => batch.set(db().doc(`presence/${uid}`), presence),
 			// The token is the document id, exactly as `enablePush` writes it.
 			...tokens.map(
 				token => (batch: WriteBatch) => batch.set(db().doc(`users/${uid}/pushTokens/${token.token}`), token)

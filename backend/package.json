@@ -28,6 +28,7 @@
 		"backfill-recap-ready": "ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/backfillRecapReady.ts",
 		"backfill-debtors": "ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/backfillDebtors.ts",
 		"backfill-late-entries": "ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/backfillLateEntries.ts",
+		"backfill-presence": "ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/backfillPresence.ts",
 		"strip-user-emails": "ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/stripUserEmails.ts",
 		"forget-player": "ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/forgetPlayer.ts",
 		"recount-games": "ts-node --compiler-options '{\"module\":\"commonjs\"}' scripts/recountGames.ts",

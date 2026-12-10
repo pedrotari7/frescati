@@ -75,7 +75,6 @@ export const setAppAdmin = onCall<{ uid: string; isAdmin: boolean }>(
 				email: FieldValue.delete(),
 				photoURL: user.photoURL ?? null,
 				createdAt: existing.get('createdAt') ?? now,
-				lastSeenAt: existing.get('lastSeenAt') ?? now,
 				isAppAdmin: isAdmin,
 				notificationPrefs: existing.get('notificationPrefs') ?? DEFAULT_NOTIFICATION_PREFS,
 			},

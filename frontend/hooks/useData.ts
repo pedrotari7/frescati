@@ -43,7 +43,7 @@ import {
 import { subscribeToMotm, subscribeToMotmVoters, subscribeToMyMotmVote } from '../lib/db/motm';
 import { subscribeToReceipts } from '../lib/db/receipts';
 import { subscribeToPayment } from '../lib/db/payment';
-import { subscribeToUser, subscribeToUsers } from '../lib/db/users';
+import { subscribeToPresence, subscribeToUser, subscribeToUsers } from '../lib/db/users';
 import { useFirestoreSubscription } from './useFirestoreSubscription';
 
 const NO_SEASONS: Season[] = [];
@@ -60,6 +60,7 @@ const NO_DEBTORS: Debtor[] = [];
 const NO_EXPENSES: Expense[] = [];
 const NO_RECEIPTS: Receipt[] = [];
 const NO_SEASON_DEBTS: SeasonDebt[] = [];
+const NO_PRESENCE = new Map<string, string>();
 
 export const useSeasons = () => {
 	const { data, loading, error } = useFirestoreSubscription<Season[]>(
@@ -261,6 +262,25 @@ export const useUsers = () => {
 	);
 
 	return { users: data, loading, error };
+};
+
+/**
+ * When everybody last opened the app, keyed by uid, for `/admin/activity`.
+ *
+ * Its own collection rather than a field on the profiles above, so a visit
+ * doesn't re-send somebody's profile to every phone in the group. The rules
+ * refuse the list to anybody but an app admin, so only that screen calls this.
+ * Nobody in the map has never been seen.
+ */
+export const usePresence = () => {
+	const { data, loading, error } = useFirestoreSubscription<Map<string, string>>(
+		NO_PRESENCE,
+		(onChange, onError) => subscribeToPresence(onChange, onError),
+		[],
+		'presence'
+	);
+
+	return { lastSeenByUid: data, loading, error };
 };
 
 /**

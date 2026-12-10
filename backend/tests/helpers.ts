@@ -148,7 +148,6 @@ export const aUser = (uid: string, overrides: Partial<AppUser> = {}): AppUser =>
 	displayName: 'Test Player',
 	photoURL: null,
 	createdAt: '2026-08-01T00:00:00.000Z',
-	lastSeenAt: '2026-08-01T00:00:00.000Z',
 	isAppAdmin: false,
 	notificationPrefs: { ...DEFAULT_NOTIFICATION_PREFS },
 	...overrides,

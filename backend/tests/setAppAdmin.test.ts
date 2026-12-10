@@ -5,6 +5,7 @@ import { aUser, callRequest, clearAuth, clearFirestore, createAuthUser, getDb, r
 
 const CALLER = 'app-admin-1';
 const TARGET = 'target-1';
+const OTHER = 'target-2';
 
 beforeEach(async () => {
 	await clearFirestore();
@@ -86,7 +87,6 @@ describe('setAppAdmin', () => {
 				...aUser(TARGET, {
 					displayName: 'Old Display Name',
 					createdAt: '2020-01-01T00:00:00.000Z',
-					lastSeenAt: '2020-06-01T00:00:00.000Z',
 					notificationPrefs: { ...DEFAULT_NOTIFICATION_PREFS, reminders: false },
 				}),
 				email: 'legacy@example.test',
@@ -99,9 +99,26 @@ describe('setAppAdmin', () => {
 		// field that is expected to move.
 		expect(profile?.displayName).toBe('Auth Display Name');
 		expect(profile?.createdAt).toBe('2020-01-01T00:00:00.000Z');
-		expect(profile?.lastSeenAt).toBe('2020-06-01T00:00:00.000Z');
 		expect(profile?.notificationPrefs).toEqual({ ...DEFAULT_NOTIFICATION_PREFS, reminders: false });
 		expect(profile?.isAppAdmin).toBe(true);
 		expect(profile).not.toHaveProperty('email');
+	});
+
+	// The visit stamp lives in `presence/{uid}` now. Promoting somebody is not
+	// a visit, so this neither adds one to the profile nor clears the one an
+	// older copy of the app may still have left there.
+	it('leaves the visit stamp alone, on a profile with one and on one without', async () => {
+		await createAuthUser(TARGET, { displayName: 'Nova' });
+		await createAuthUser(OTHER, { displayName: 'Vera' });
+		await getDb()
+			.doc(`users/${TARGET}`)
+			.set({ ...aUser(TARGET), lastSeenAt: '2020-06-01T00:00:00.000Z' });
+		await getDb().doc(`users/${OTHER}`).set(aUser(OTHER));
+
+		await setAppAdmin.run(callRequest({ uid: TARGET, isAdmin: true }, { uid: CALLER, admin: true }));
+		await setAppAdmin.run(callRequest({ uid: OTHER, isAdmin: true }, { uid: CALLER, admin: true }));
+
+		expect((await readUser(TARGET))?.lastSeenAt).toBe('2020-06-01T00:00:00.000Z');
+		expect(await readUser(OTHER)).not.toHaveProperty('lastSeenAt');
 	});
 });

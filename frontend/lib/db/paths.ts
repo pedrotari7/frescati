@@ -8,6 +8,14 @@ export const usersCol = (): CollectionReference => collection(getDb(), 'users');
 
 export const userDoc = (uid: string): DocumentReference => doc(getDb(), 'users', uid);
 
+/**
+ * When each person last opened the app. The id is the uid. Off the profile so a
+ * visit doesn't re-send it to everybody, and readable by app admins only.
+ */
+export const presenceCol = (): CollectionReference => collection(getDb(), 'presence');
+
+export const presenceDoc = (uid: string): DocumentReference => doc(getDb(), 'presence', uid);
+
 export const pushTokensCol = (uid: string): CollectionReference => collection(getDb(), 'users', uid, 'pushTokens');
 
 export const seasonsCol = (): CollectionReference => collection(getDb(), 'seasons');

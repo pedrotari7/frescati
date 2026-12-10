@@ -50,7 +50,6 @@ const main = async ({ db, projectId, args }: ScriptContext) => {
 			email: FieldValue.delete(),
 			photoURL: user.photoURL ?? null,
 			createdAt: existing.get('createdAt') ?? now,
-			lastSeenAt: existing.get('lastSeenAt') ?? now,
 			isAppAdmin: !revoke,
 			notificationPrefs: existing.get('notificationPrefs') ?? DEFAULT_NOTIFICATION_PREFS,
 		},

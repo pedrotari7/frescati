@@ -383,11 +383,11 @@ describe('users', () => {
 		await assertSucceeds(updateDoc(doc(authed(MEMBER), `users/${MEMBER}`), { displayName: 'Anders' }));
 	});
 
-	// `recordVisit` writes this field and nothing else, every time somebody
-	// brings the app back to the foreground. The rest of the update rule reads
-	// the *merged* document, so this is the one write in the app that proves a
-	// single-field update still satisfies it.
-	it('lets a user move their own last-seen stamp', async () => {
+	// The stamp lives in `presence/{uid}` now, but an installed copy of the app
+	// from before the move still writes it here, on sign-in and on every return
+	// to the foreground. Refusing the field would fail that sign-in outright, so
+	// it stays allowed until those copies have updated themselves.
+	it('still takes a visit stamped on the profile by an older copy of the app', async () => {
 		await testEnv.withSecurityRulesDisabled(async context => {
 			await setDoc(doc(context.firestore(), `users/${MEMBER}`), {
 				uid: MEMBER,
@@ -591,6 +591,67 @@ describe("an admin's Swish number", () => {
 	it('is the only document under private', async () => {
 		await assertFails(setDoc(doc(authed(MEMBER), `users/${MEMBER}/private/other`), aNumber('0701234567')));
 		await assertFails(getDoc(doc(authed(MEMBER), `users/${MEMBER}/private/other`)));
+	});
+});
+
+describe('presence', () => {
+	const presenceDoc = (uid: string) => `presence/${uid}`;
+	const aVisit = (uid: string, extras: Record<string, unknown> = {}) => ({
+		uid,
+		lastSeenAt: '2026-12-10T19:00:00.000Z',
+		...extras,
+	});
+
+	it('lets a player stamp their own visit', async () => {
+		await assertSucceeds(setDoc(doc(authed(MEMBER), presenceDoc(MEMBER)), aVisit(MEMBER)));
+		await assertSucceeds(
+			setDoc(doc(authed(MEMBER), presenceDoc(MEMBER)), aVisit(MEMBER, { lastSeenAt: '2026-12-11T08:00:00.000Z' }))
+		);
+	});
+
+	it("refuses a player stamping anybody else's visit", async () => {
+		await assertFails(setDoc(doc(authed(EXTRA), presenceDoc(MEMBER)), aVisit(MEMBER)));
+		await assertFails(setDoc(doc(authed(APP_ADMIN, { admin: true }), presenceDoc(MEMBER)), aVisit(MEMBER)));
+	});
+
+	// When somebody was last on is for the screen that asks whether they are
+	// still around, not for everybody in the group.
+	it('is read by its owner and the app admins, and by nobody else', async () => {
+		await testEnv.withSecurityRulesDisabled(async context => {
+			await setDoc(doc(context.firestore(), presenceDoc(MEMBER)), aVisit(MEMBER));
+		});
+
+		await assertSucceeds(getDoc(doc(authed(MEMBER), presenceDoc(MEMBER))));
+		await assertSucceeds(getDoc(doc(authed(APP_ADMIN, { admin: true }), presenceDoc(MEMBER))));
+		await assertFails(getDoc(doc(authed(EXTRA), presenceDoc(MEMBER))));
+		await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(), presenceDoc(MEMBER))));
+	});
+
+	it('lets an app admin list everybody, and nobody else', async () => {
+		await assertSucceeds(getDocs(collection(authed(APP_ADMIN, { admin: true }), 'presence')));
+		await assertFails(getDocs(collection(authed(MEMBER), 'presence')));
+	});
+
+	// The activity screen joins on the document id, so the field has to agree
+	// with it, and nothing else belongs in a document only an admin reads.
+	it('is a uid and a timestamp, bounded, and nothing else', async () => {
+		const write = (data: Record<string, unknown>) => setDoc(doc(authed(MEMBER), presenceDoc(MEMBER)), data);
+
+		await assertFails(write(aVisit(MEMBER, { junk: 'y' })));
+		await assertFails(write(aVisit(OTHER_MEMBER)));
+		await assertFails(write({ lastSeenAt: '2026-12-10T19:00:00.000Z' }));
+		await assertFails(write({ uid: MEMBER }));
+		await assertFails(write(aVisit(MEMBER, { lastSeenAt: 1 })));
+		await assertFails(write(aVisit(MEMBER, { lastSeenAt: 'x'.repeat(41) })));
+		await assertSucceeds(write(aVisit(MEMBER, { lastSeenAt: 'x'.repeat(40) })));
+	});
+
+	it('is never deleted from the app', async () => {
+		await testEnv.withSecurityRulesDisabled(async context => {
+			await setDoc(doc(context.firestore(), presenceDoc(MEMBER)), aVisit(MEMBER));
+		});
+
+		await assertFails(deleteDoc(doc(authed(MEMBER), presenceDoc(MEMBER))));
 	});
 });
 

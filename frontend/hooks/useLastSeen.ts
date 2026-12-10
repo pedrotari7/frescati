@@ -26,7 +26,7 @@ import { captureError } from '../lib/sentry';
 export const useLastSeen = (uid: string | null | undefined) => {
 	/**
 	 * What we believe the stored stamp says, so tab-flicking doesn't write on
-	 * every flick. In memory rather than read back from the profile: the write
+	 * every flick. In memory rather than read back from `presence`: the write
 	 * is fire-and-forget and nothing on screen renders this, so a listener
 	 * would cost a subscription to answer a question we already know.
 	 */
