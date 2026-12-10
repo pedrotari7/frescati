@@ -4,7 +4,9 @@ import { DEFAULT_NOTIFICATION_PREFS } from '@shared/types';
 import type { AppUser } from '@shared/types';
 
 /**
- * `usePresence` through the one screen that reads it.
+ * The activity screen, and `usePresence` through it, the one screen that reads
+ * it. Here rather than beside the page because the suite only collects tests
+ * under `components`, `hooks` and `lib`, and one under `app/` would never run.
  *
  * The visit stamp moved off the profile into `presence/{uid}`, and an older
  * copy of the app can still leave one on the profile. The activity screen has
@@ -48,7 +50,7 @@ const person = (uid: string, displayName: string, lastSeenAt?: string): AppUser 
 
 const section = (heading: string) => screen.getByText(heading).closest('section')!;
 
-describe('usePresence on the activity screen', () => {
+describe('the activity screen', () => {
 	beforeEach(() => {
 		vi.useFakeTimers({ toFake: ['Date'] }).setSystemTime(NOW);
 		mockSubscribeToPresence.mockClear();

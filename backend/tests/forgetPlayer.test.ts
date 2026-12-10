@@ -66,7 +66,10 @@ const seedLeaver = async ({ adminUids = [LEAVER, STAYER] }: { adminUids?: string
 		photoURL: 'https://example.test/anna.jpg',
 		rating: 1520,
 		client: { platform: 'ios', lastStandaloneAt: '2026-08-01T00:00:00.000Z' },
+		// Left by a copy of the app from before the stamp moved to presence.
+		lastSeenAt: '2026-08-01T00:00:00.000Z',
 	} as Partial<Parameters<typeof writeUser>[1]>);
+	await getDb().doc(`presence/${LEAVER}`).set({ uid: LEAVER, lastSeenAt: '2026-08-12T19:00:00.000Z' });
 
 	await getDb().doc(`users/${LEAVER}/pushTokens/token-a`).set({ token: 'token-a', platform: 'ios' });
 	await getDb().doc(`users/${LEAVER}/pushTokens/token-b`).set({ token: 'token-b', platform: 'web' });
@@ -120,6 +123,14 @@ describe('what forget-player erases', () => {
 		expect(profile?.photoURL).toBeNull();
 		expect(profile).not.toHaveProperty('client');
 		expect(profile).not.toHaveProperty('email');
+		expect(profile).not.toHaveProperty('lastSeenAt');
+	});
+
+	it('deletes when they last opened the app', async () => {
+		await main(context([LEAVER]));
+
+		expect((await getDb().doc(`presence/${LEAVER}`).get()).exists).toBe(false);
+		expect(output()).toContain('delete the last visit');
 	});
 
 	it('deletes every registered push token', async () => {
@@ -299,6 +310,8 @@ describe('--dry-run', () => {
 		expect(profile?.photoURL).toBe('https://example.test/anna.jpg');
 		expect(await tokenIds(LEAVER)).toEqual(['token-a', 'token-b']);
 		expect((await readResponse(SEASON_ID, GAME_ID, LEAVER))?.note).toBeDefined();
+		expect(profile?.lastSeenAt).toBe('2026-08-01T00:00:00.000Z');
+		expect((await getDb().doc(`presence/${LEAVER}`).get()).exists).toBe(true);
 		await expect(getAuth().getUser(LEAVER)).resolves.toBeDefined();
 	});
 
