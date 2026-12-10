@@ -976,7 +976,12 @@ service cloud.firestore {
           function responseShapeOk() {
             return request.resource.data.keys().hasOnly(
                      ['uid', 'status', 'role', 'respondedAt', 'updatedAt', 'note', 'confirmOverride',
-                      'absent'])
+                      'absent', 'seasonId'])
+                   // Names the season the answer is filed under, so a
+                   // collection-group query can find a season's answers
+                   // without walking its games. Absent on answers written by
+                   // an older copy of the app, hence the default.
+                   && request.resource.data.get('seasonId', seasonId) == seasonId
                    // On the allowlist so a player rewriting their own answer can
                    // carry an admin's mark through untouched, `setResponse`
                    // writes the whole document, so a key it may not send is a

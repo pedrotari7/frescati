@@ -665,6 +665,13 @@ export interface GameResponse {
 	/** Snapshotted at write time; security rules check it against real membership. */
 	role: PlayerRole;
 	/**
+	 * The season this answer is filed under, so a collection-group query can
+	 * read a season's answers (or one player's) without a listener per game.
+	 * Optional because answers written before it existed, and by an older
+	 * bundle of the app, lack it. The rules refuse any other season's id.
+	 */
+	seasonId?: string;
+	/**
 	 * A season admin's decision on whether this extra holds a spot. Absent means
 	 * undecided, which counts as *not* holding one. See `isConfirmed`.
 	 * Confirmation stays derived rather than stored so no trigger has to write
