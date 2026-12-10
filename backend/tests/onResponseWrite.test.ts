@@ -142,6 +142,20 @@ describe('onResponseWrite', () => {
 		expect(stored.get('seasonId')).toBe(SEASON_ID);
 	});
 
+	it('still stamps the season when telling watchers fails', async () => {
+		await writeSeason(SEASON_ID, { memberUids: [MEMBER], minPlayers: 1 });
+		await writeGame(SEASON_ID, GAME_ID, upcoming());
+		await writeUser(MEMBER, { displayName: 'Anna Berg' });
+		await writeWatcher(WATCHER);
+		const written = await writeResponse(SEASON_ID, GAME_ID, MEMBER, { status: 'in', role: 'member' });
+		captureSends().mockRejectedValue(new Error('push is down'));
+
+		await onResponseWrite.run(responseEvent(undefined, written)).catch(() => undefined);
+
+		const stored = await getDb().doc(`seasons/${SEASON_ID}/games/${GAME_ID}/responses/${MEMBER}`).get();
+		expect(stored.get('seasonId')).toBe(SEASON_ID);
+	});
+
 	it('does not stamp an answer that was deleted before the trigger got to it', async () => {
 		await writeSeason(SEASON_ID, { memberUids: [MEMBER], minPlayers: 1 });
 		await writeGame(SEASON_ID, GAME_ID);

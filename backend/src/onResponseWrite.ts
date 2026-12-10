@@ -116,7 +116,7 @@ const stampSeason = async (seasonId: string, gameId: string, uid: string): Promi
 	try {
 		await db.doc(`seasons/${seasonId}/games/${gameId}/responses/${uid}`).update({ seasonId });
 	} catch (error) {
-		if ((error as { code?: unknown }).code !== 5) throw error;
+		if ((error as { code?: unknown } | null)?.code !== 5) throw error;
 	}
 };
 
@@ -172,6 +172,16 @@ export const onResponseWrite = onDocumentWritten(
 
 		logger.debug('Recounted game', { seasonId, gameId, playing: result.counts.playing });
 
+		// Installed copies of the app from before `seasonId` existed keep
+		// rewriting whole documents without it, so it is put back here. That
+		// writes to the document this fires on, which `confirmOverride` avoids
+		// by staying derived. It is safe here because the write comes back as
+		// a stamp-only change and returns at the top. After the recount, so a
+		// failed recount does not leave the stamp hiding a recount that never
+		// ran. Before the rebuild and the notify, because a failure in either
+		// must not cost the answer its season: the trigger does not retry.
+		if (after && after.seasonId === undefined) await stampSeason(seasonId, gameId, uid);
+
 		// Queued rather than done here: whoever just answered is waiting on the
 		// headcount, not on the team sheet, and the optimiser is the one part of
 		// this that gets slower the better the turnout.
@@ -189,13 +199,5 @@ export const onResponseWrite = onDocumentWritten(
 				playing: result.counts.playing,
 			});
 		}
-
-		// Installed copies of the app from before `seasonId` existed keep
-		// rewriting whole documents without it, so it is put back here. That
-		// writes to the document this fires on, which `confirmOverride` avoids
-		// by staying derived. It is safe here because the write comes back as
-		// a stamp-only change and returns at the top. Last, so a failure
-		// above does not leave the stamp hiding a recount that never ran.
-		if (after && after.seasonId === undefined) await stampSeason(seasonId, gameId, uid);
 	})
 );
