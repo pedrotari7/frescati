@@ -161,6 +161,16 @@ describe('backfill-response-season', () => {
 		expect((await getDb().doc(responsePath).get()).get('seasonId')).toBe(SEASON_ID);
 	});
 
+	it('leaves a responses collection that is not under a season alone', async () => {
+		await getDb().doc('other/x/games/g/responses/u').set({ status: 'in' });
+		await getDb().doc('seasons/s/notgames/g/responses/u').set({ status: 'in' });
+
+		await backfillResponseSeason(context());
+
+		expect((await getDb().doc('other/x/games/g/responses/u').get()).get('seasonId')).toBeUndefined();
+		expect((await getDb().doc('seasons/s/notgames/g/responses/u').get()).get('seasonId')).toBeUndefined();
+	});
+
 	it('leaves answers that already agree alone', async () => {
 		await getDb().doc(responsePath).set({ status: 'in', role: 'member', seasonId: SEASON_ID });
 
