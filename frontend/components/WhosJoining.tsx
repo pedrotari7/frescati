@@ -13,12 +13,16 @@ const styles = stylex.create({
 	row: { display: 'flex', alignItems: 'center', gap: 12, paddingBlock: 10 },
 });
 
-/** The people who gave this answer, by name. */
+/**
+ * The people who gave this answer, first to answer at the top. `answeredAt`
+ * is kept when somebody changes their mind, so a no turned yes keeps its place.
+ * A tie, which only a seed or a script produces, falls back to the name.
+ */
 const answeredWith = (signups: Signup[], status: SignupStatus, usersByUid: Map<string, AppUser>) =>
 	signups
 		.filter(signup => signup.status === status)
-		.map(signup => ({ uid: signup.uid, person: usersByUid.get(signup.uid) }))
-		.sort((a, b) => byDisplayName(a.person ?? {}, b.person ?? {}));
+		.map(signup => ({ uid: signup.uid, answeredAt: signup.answeredAt, person: usersByUid.get(signup.uid) }))
+		.sort((a, b) => a.answeredAt.localeCompare(b.answeredAt) || byDisplayName(a.person ?? {}, b.person ?? {}));
 
 const People = ({ people }: { people: ReturnType<typeof answeredWith> }) =>
 	people.map(({ uid, person }) => (
@@ -28,7 +32,7 @@ const People = ({ people }: { people: ReturnType<typeof answeredWith> }) =>
 	));
 
 /**
- * Who has answered so far, by name. A draft's page shows it under the question.
+ * Who has answered so far, in the order they answered. A draft's page shows it under the question.
  *
  * The yeses always show, with "Nobody yet." when there are none, because that
  * list is the squad. The noes show only once somebody has said no. Somebody
