@@ -1060,6 +1060,50 @@ describe('a season that is still signing up', () => {
 		await assertFails(deleteDoc(doc(authed(SEASON_ADMIN), signupDoc(MEMBER, SEASON))));
 	});
 
+	// The draft is copied from SEASON. Somebody still owing it cannot say yes to
+	// the next one, and can still say no or take an answer back.
+	it('refuses a yes from somebody who still owes the season the draft was copied from', async () => {
+		await testEnv.withSecurityRulesDisabled(async context => {
+			for (const uid of [MEMBER, SEASON_ADMIN]) {
+				await setDoc(doc(context.firestore(), `seasons/${SEASON}/debtors/${uid}`), {
+					uid,
+					outstanding: 350,
+					charges: 1,
+					updatedAt: '2026-08-30T09:00:00.000Z',
+				});
+			}
+			await setDoc(doc(context.firestore(), signupDoc(MEMBER)), anAnswer({ status: 'no' }));
+		});
+
+		const mine = doc(authed(MEMBER), signupDoc(MEMBER));
+		await assertFails(setDoc(mine, anAnswer()));
+		await assertSucceeds(setDoc(mine, anAnswer({ status: 'no' })));
+		await assertSucceeds(deleteDoc(mine));
+
+		// Somebody who owes nothing is not caught by somebody else's mark.
+		await assertSucceeds(setDoc(doc(authed(OTHER_MEMBER), signupDoc(OTHER_MEMBER)), anAnswer()));
+
+		// Admins pass, their own answer and one they give for somebody.
+		await assertSucceeds(setDoc(doc(authed(SEASON_ADMIN), signupDoc(SEASON_ADMIN)), anAnswer()));
+		await assertSucceeds(
+			setDoc(doc(authed(SEASON_ADMIN), signupDoc(MEMBER)), anAnswer({ answeredBy: SEASON_ADMIN }))
+		);
+	});
+
+	it('takes a yes to a draft copied from nothing, whatever is owed elsewhere', async () => {
+		await testEnv.withSecurityRulesDisabled(async context => {
+			await setDoc(doc(context.firestore(), 'seasons/blank'), aDraft(APP_ADMIN));
+			await setDoc(doc(context.firestore(), `seasons/${SEASON}/debtors/${MEMBER}`), {
+				uid: MEMBER,
+				outstanding: 350,
+				charges: 1,
+				updatedAt: '2026-08-30T09:00:00.000Z',
+			});
+		});
+
+		await assertSucceeds(setDoc(doc(authed(MEMBER), signupDoc(MEMBER, 'blank')), anAnswer()));
+	});
+
 	it("refuses every answer to a draft's games, the player's and the admin's", async () => {
 		await assertFails(setDoc(doc(authed(EXTRA), draftResponseDoc(EXTRA)), aResponse(EXTRA, 'extra')));
 		await assertFails(setDoc(doc(authed(SEASON_ADMIN), draftResponseDoc(MEMBER)), aResponse(MEMBER, 'extra')));
@@ -3080,6 +3124,45 @@ describe('collection-group reads', () => {
 			getDocs(query(collectionGroup(authed(APP_ADMIN, { admin: true }), 'watchers'), where('uid', '==', MEMBER)))
 		);
 		await assertFails(getDocs(collectionGroup(authed(MEMBER), 'watchers')));
+	});
+
+	// A season's home names money still owed to another season, off one listener
+	// over every season's marks. An extra outside the squad is the case that
+	// matters: they cannot list a season's debtors, and still get their own.
+	it('lets a user query what they owe, across every season', async () => {
+		await testEnv.withSecurityRulesDisabled(async context => {
+			for (const season of [SEASON, 'season-2']) {
+				await setDoc(doc(context.firestore(), `seasons/${season}/debtors/${EXTRA}`), {
+					uid: EXTRA,
+					outstanding: 70,
+					charges: 1,
+					updatedAt: '2026-08-30T09:00:00.000Z',
+				});
+			}
+		});
+
+		const mine = query(collectionGroup(authed(EXTRA), 'debtors'), where('uid', '==', EXTRA));
+
+		const snapshot = await assertSucceeds(getDocs(mine));
+		expect(snapshot.size).toBe(2);
+	});
+
+	// Nobody gets another player's marks this way, app admins included. The squad
+	// reads who owes through the season's own debtors list.
+	it("refuses to hand anybody somebody else's debts, or everybody's", async () => {
+		await assertFails(getDocs(query(collectionGroup(authed(MEMBER), 'debtors'), where('uid', '==', EXTRA))));
+		await assertFails(
+			getDocs(query(collectionGroup(authed(APP_ADMIN, { admin: true }), 'debtors'), where('uid', '==', EXTRA)))
+		);
+		await assertFails(getDocs(collectionGroup(authed(MEMBER), 'debtors')));
+		await assertFails(
+			getDocs(
+				query(
+					collectionGroup(testEnv.unauthenticatedContext().firestore(), 'debtors'),
+					where('uid', '==', EXTRA)
+				)
+			)
+		);
 	});
 });
 

@@ -7,6 +7,8 @@ const drafts: Season[] = [];
 vi.mock('../hooks/useData', () => ({
 	useSignups: () => ({ signups: [] }),
 	useDraftSeasons: () => drafts,
+	useMySeasonDebts: () => ({ debts: [] }),
+	useSeasons: () => ({ seasons: [] }),
 }));
 vi.mock('../lib/auth', () => ({ useAuth: () => ({ user: { uid: 'me' } }) }));
 vi.mock('../lib/db/signups', () => ({ setSignup: vi.fn(), clearSignup: vi.fn() }));

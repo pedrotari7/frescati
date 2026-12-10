@@ -1,6 +1,5 @@
 'use client';
 
-import { ExclamationTriangleIcon } from '@heroicons/react/24/outline';
 import * as stylex from '@stylexjs/stylex';
 import MoreLink from './MoreLink';
 import type { Game, Season } from '@shared/types';
@@ -9,18 +8,15 @@ import { dueLabel, feesFor, paymentReference } from '@shared/finances';
 import { formatSek } from '@shared/format';
 import StatusPill from './StatusPill';
 import PaymentCodes from './PaymentCodes';
+import DebtHead from './DebtHead';
 import { colors } from '../app/tokens.stylex';
 import { animations, elevation, surfaces } from '../lib/styles';
 
 const styles = stylex.create({
 	card: { display: 'flex', flexDirection: 'column', gap: 16, borderRadius: 24, padding: 20 },
 
-	head: { display: 'flex', alignItems: 'flex-start', gap: 12 },
-	warnIcon: { color: colors.pending, marginTop: 2, width: 20, height: 20, flexShrink: 0 },
-	headBody: { minWidth: 0, flexGrow: 1, flexBasis: '0%' },
 	headLine: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
 	title: { color: colors.ink, fontSize: 16, lineHeight: '24px', fontWeight: 600 },
-	blurb: { color: colors.muted, marginTop: 4, fontSize: 14, lineHeight: 1.625 },
 
 	dues: { display: 'flex', flexDirection: 'column', gap: 6 },
 	due: {
@@ -79,27 +75,24 @@ const SeasonDebtNotice = ({
 
 	return (
 		<section {...stylex.props(surfaces.glass, elevation.glass, animations.rise, styles.card)}>
-			<div {...stylex.props(styles.head)}>
-				<ExclamationTriangleIcon {...stylex.props(styles.warnIcon)} aria-hidden='true' />
-				<div {...stylex.props(styles.headBody)}>
+			{/* An admin gets the same amount and none of the lock, so the line
+			    under it has to be a different line. Theirs says what they owe,
+			    because they owe their share like everybody else; a player's says
+			    what it costs them, which is the part they need in order to
+			    understand why the buttons below stopped working. */}
+			<DebtHead
+				title={
 					<div {...stylex.props(styles.headLine)}>
 						<h2 {...stylex.props(styles.title)}>What you owe</h2>
 						<StatusPill tone='out'>{formatSek(debt.outstanding)}</StatusPill>
 					</div>
-
-					{/* An admin gets the same amount and none of the lock, so the
-					    line under it has to be a different line. Theirs says what
-					    they owe, because they owe their share like everybody else;
-					    a player's says what it costs them, which is the part they
-					    need in order to understand why the buttons below stopped
-					    working. */}
-					<p {...stylex.props(styles.blurb)}>
-						{blocked
-							? 'You cannot sign up for another game until this is settled. Saying you cannot make it still works, and so does everything else in the app.'
-							: 'You run this season, so nothing is locked. Everybody else who owes cannot sign up until they have settled.'}
-					</p>
-				</div>
-			</div>
+				}
+				blurb={
+					blocked
+						? 'You cannot sign up for another game until this is settled. Saying you cannot make it still works, and so does everything else in the app.'
+						: 'You run this season, so nothing is locked. Everybody else who owes cannot sign up until they have settled.'
+				}
+			/>
 
 			<ul {...stylex.props(styles.dues)}>
 				{debt.dues.map(due => (
