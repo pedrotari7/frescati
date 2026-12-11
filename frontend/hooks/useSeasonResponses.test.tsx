@@ -138,4 +138,24 @@ describe('useSeasonResponses', () => {
 
 		expect(result.current.responses).toEqual({});
 	});
+
+	// Changing the games starts a second read while the first is still out.
+	it('drops the first read when a second one starts', async () => {
+		const second: SeasonResponses = { g2: {} };
+		let landFirst: (responses: SeasonResponses) => void = () => {};
+
+		fetched.mockReturnValueOnce(new Promise(resolve => (landFirst = resolve)));
+		fetched.mockResolvedValueOnce(second);
+
+		const { result, rerender } = renderHook(({ games }) => useSeasonResponses(SEASON, games), {
+			initialProps: { games: [game('g1')] },
+		});
+
+		rerender({ games: [game('g1'), game('g2')] });
+
+		await waitFor(() => expect(result.current.responses).toBe(second));
+		await act(async () => landFirst(answers));
+
+		expect(result.current.responses).toBe(second);
+	});
 });
