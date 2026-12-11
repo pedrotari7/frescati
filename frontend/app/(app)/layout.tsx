@@ -7,6 +7,7 @@ import { useLastSeen } from '../../hooks/useLastSeen';
 import Login from '../../components/Login';
 import Spinner from '../../components/Spinner';
 import { SeasonScopeProvider } from '../../components/SeasonScope';
+import AppDataProvider from '../../components/AppDataProvider';
 import { AppHistoryProvider } from '../../components/AppHistory';
 import { colors } from '../../app/tokens.stylex';
 
@@ -48,7 +49,9 @@ const AppLayout = ({ children }: { children: ReactNode }) => {
 	// chevron is below this, and the login screen has none.
 	return (
 		<AppHistoryProvider>
-			<SeasonScopeProvider>{children}</SeasonScopeProvider>
+			<SeasonScopeProvider>
+				<AppDataProvider>{children}</AppDataProvider>
+			</SeasonScopeProvider>
 		</AppHistoryProvider>
 	);
 };
