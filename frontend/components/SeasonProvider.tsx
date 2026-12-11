@@ -97,7 +97,7 @@ export const SeasonProvider = ({ seasonId, children }: { seasonId: string; child
 	const { user } = useAuth();
 	const { season, loading: seasonLoading, error: seasonError, retry: retrySeason } = useSeason(seasonId);
 	const { games, loading: gamesLoading, error: gamesError, retry: retryGames } = useGames(seasonId);
-	const { myResponses, loading: answersLoading, error: answersError, retry: retryAnswers } = useMyResponses();
+	const { myResponses, loading: answersLoading, error: answersError, retry: retryAnswers } = useMyResponses(seasonId);
 	const { remember } = useSeasonScope();
 
 	const uid = user?.uid ?? null;
