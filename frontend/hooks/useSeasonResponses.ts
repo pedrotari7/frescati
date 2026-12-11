@@ -51,17 +51,14 @@ export const useSeasonResponses = (seasonId: string | null, games: Pick<Game, 'i
 		}
 
 		// A read that lands after the screen has moved on, or after a second one
-		// has been started, must not write over what is on screen now. It is also
-		// what calls the read off: a season is thirty queries and the tab this
-		// runs on is one people pass through, so the rest of them would otherwise
-		// arrive on top of whatever they opened next.
+		// has been started, must not write over what is on screen now.
 		let live = true;
 
 		setLoading(true);
 
-		fetchSeasonResponses(seasonId, gameIds, () => live)
+		fetchSeasonResponses(seasonId, gameIds)
 			.then(fetched => {
-				if (!live || !fetched) return;
+				if (!live) return;
 
 				setResponses(fetched);
 				setError(null);
