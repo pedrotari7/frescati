@@ -1,7 +1,18 @@
-import { deleteDoc, deleteField, getDoc, getDocs, setDoc, updateDoc } from 'firebase/firestore';
+import {
+	collectionGroup,
+	deleteDoc,
+	deleteField,
+	getDoc,
+	getDocs,
+	query,
+	setDoc,
+	updateDoc,
+	where,
+} from 'firebase/firestore';
 import type { Unsubscribe } from 'firebase/firestore';
 import type { GameResponse, PlayerRole, ResponseStatus } from '@shared/types';
 import type { SeasonResponses } from '@shared/availability';
+import { getDb } from '../firebaseClient';
 import { callFunction } from './call';
 import { responseDoc, responsesCol } from './paths';
 import { asData, subscribeToCollection } from './subscribe';
@@ -14,60 +25,36 @@ export const subscribeToResponses = (
 ): Unsubscribe => subscribeToCollection(responsesCol(seasonId, gameId), asData<GameResponse>(), onChange, onError);
 
 /**
- * Games read at once. Low enough that abandoning the read costs at most this
- * many queries nobody wanted, high enough that a full season is four rounds.
- */
-const AT_A_TIME = 8;
-
-/**
  * Who said what, across a whole season, read once.
  *
- * A query per game, roughly thirty over a full season. `fetchPlayedGameResponses`
- * already weighed thirty reads against thirty listeners for the books and came
- * down here, and this is the harder case of the two: the Club tab is one people
- * leave open all week, so those listeners would stay open with it.
+ * One collection-group query on the `seasonId` stamped on every answer, rather
+ * than a query per game. It is a read and not a listener because what the strip
+ * draws is a season of history plus a handful of games ahead, and none of that
+ * moves while somebody is looking at it. The one answer on that screen that does
+ * is your own, and `useMyResponses` is already live for it.
  *
- * A read is also the honest shape of the answer. What the strip draws is a
- * season of history plus a handful of games ahead, and none of that moves while
- * somebody is looking at it. The one answer on that screen that does is your
- * own, and `useMyResponses` is already live for it.
+ * One query, so there is no burst left to pace. The season's answers still come
+ * down as one message each, but a single read is not the thirty that used to
+ * outlive the tab that asked for them.
  *
- * Eight at a time, and it stops between rounds once `stillWanted` says no, which
- * is the part that had to be here rather than in the caller. Every response
- * document comes down the listen stream as its own message, so a season fired
- * off in one go is a burst of six hundred of them. The books can afford that:
- * an admin pressed a button and is sitting there waiting for the answer. This
- * one runs when a tab mounts, so the burst outlives the screen that asked for it
- * and lands on whichever screen you opened next. It left the kit register two
- * seconds away from answering a tap and lost the handover written behind it.
- *
- * `null` means it stopped early, so a caller can't mistake an abandoned read for
- * a season nobody answered.
+ * Grouped by the game in the path and limited to `gameIds`, which leaves out
+ * answers to games the caller does not draw. Every game asked about gets an
+ * entry, empty when nobody answered it.
  *
  * Keyed by the document id rather than the `uid` field beside it. The two are
  * pinned together by the rules for anybody writing their own answer, but a
  * season admin writes through a rule that checks neither, so the id is the half
  * that cannot be wrong.
  */
-export const fetchSeasonResponses = async (
-	seasonId: string,
-	gameIds: string[],
-	stillWanted: () => boolean = () => true
-): Promise<SeasonResponses | null> => {
-	const responses: SeasonResponses = {};
+export const fetchSeasonResponses = async (seasonId: string, gameIds: string[]): Promise<SeasonResponses> => {
+	const responses: SeasonResponses = Object.fromEntries(gameIds.map(gameId => [gameId, {}]));
+	const read = await getDocs(query(collectionGroup(getDb(), 'responses'), where('seasonId', '==', seasonId)));
 
-	for (let from = 0; from < gameIds.length; from += AT_A_TIME) {
-		if (!stillWanted()) return null;
+	read.docs.forEach(answer => {
+		const gameId = answer.ref.parent.parent?.id;
 
-		const round = gameIds.slice(from, from + AT_A_TIME);
-		const read = await Promise.all(round.map(gameId => getDocs(responsesCol(seasonId, gameId))));
-
-		round.forEach((gameId, at) => {
-			responses[gameId] = Object.fromEntries(
-				read[at].docs.map(answer => [answer.id, answer.data() as GameResponse])
-			);
-		});
-	}
+		if (gameId && gameId in responses) responses[gameId][answer.id] = answer.data() as GameResponse;
+	});
 
 	return responses;
 };
