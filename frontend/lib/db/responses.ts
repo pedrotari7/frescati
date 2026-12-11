@@ -53,7 +53,7 @@ export const fetchSeasonResponses = async (seasonId: string, gameIds: string[]):
 	read.docs.forEach(answer => {
 		const gameId = answer.ref.parent.parent?.id;
 
-		if (gameId && gameId in responses) responses[gameId][answer.id] = answer.data() as GameResponse;
+		if (gameId && Object.hasOwn(responses, gameId)) responses[gameId][answer.id] = answer.data() as GameResponse;
 	});
 
 	return responses;

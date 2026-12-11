@@ -2,6 +2,8 @@ const mockGetDocs = vi.fn();
 const mockGetDoc = vi.fn();
 const mockSetDoc = vi.fn();
 const mockWhere = vi.fn();
+const mockCollectionGroup = vi.fn();
+const DB = { db: true };
 
 vi.mock('firebase/firestore', () => ({
 	getDocs: (...args: unknown[]) => mockGetDocs(...args),
@@ -11,12 +13,12 @@ vi.mock('firebase/firestore', () => ({
 	getDoc: (...args: unknown[]) => mockGetDoc(...args),
 	setDoc: (...args: unknown[]) => mockSetDoc(...args),
 	updateDoc: vi.fn(),
-	collectionGroup: vi.fn(),
+	collectionGroup: (...args: unknown[]) => mockCollectionGroup(...args),
 	query: vi.fn(),
 	where: (...args: unknown[]) => mockWhere(...args),
 }));
 
-vi.mock('../firebaseClient', () => ({ getDb: vi.fn() }));
+vi.mock('../firebaseClient', () => ({ getDb: () => DB }));
 
 vi.mock('./paths', () => ({
 	responseDoc: () => ({}),
@@ -64,6 +66,7 @@ describe('fetchSeasonResponses', () => {
 		await fetchSeasonResponses('s1', gameIds(20));
 
 		expect(mockGetDocs).toHaveBeenCalledTimes(1);
+		expect(mockCollectionGroup).toHaveBeenCalledWith(DB, 'responses');
 		expect(mockWhere).toHaveBeenCalledWith('seasonId', '==', 's1');
 	});
 
