@@ -85,11 +85,22 @@ jobs:
   # and they gate the deploy anyway. Both already gate the PR, so the only
   # commit they can stop here is one that skipped that gate, and a commit that
   # skipped one gate should not be trusted to have passed the others.
+  #
+  # Runs on every green push, like `deploy-frontend`, and deploys the rulesets
+  # and indexes every time. It used to run only when that push moved them, and
+  # the filter compares a push with the one before it, not with what is live.
+  # So nothing retried a rules deploy that failed. In December the next push
+  # touched only the frontend, skipped this job, and shipped a bundle reading
+  # through a rule production did not have. Redeploying an unchanged ruleset
+  # is cheap and changes nothing, so every push leaves the live rules matching
+  # main.
+  #
+  # To retry a failed deploy, re-run the newest run on main, never an older
+  # one. "Re-run failed jobs" also re-runs `deploy-frontend`, and on an older
+  # run that ships the older commit's bundle over the one that is live.
   deploy-backend:
     needs: [changes, shared, frontend, backend, rules, e2e, typecheck, format, fallow]
-    if: >-
-      ${{ always() && !failure() && !cancelled()
-      && (needs.changes.outputs.backend == 'true' || needs.changes.outputs.rules == 'true') }}
+    if: ${{ always() && !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -117,7 +128,18 @@ jobs:
       # sharp: for indexes it answers yes to "delete the ones the file does not
       # mention". rules/indexes.test.ts is the guard, every override live in
       # the project has to be written down there, or this deletes it.
-      - run: pnpm exec firebase deploy --only functions,firestore:rules,firestore:indexes,storage --force --project default
+      #
+      # Functions are the one part still gated on a change, because their
+      # predeploy lints and builds the backend and the deploy itself takes
+      # minutes. The next push that touches `backend/` or `shared/` retries a
+      # failed functions deploy, and so does re-running this job.
+      - name: Deploy
+        run: |
+          only=firestore:rules,firestore:indexes,storage
+          if [ "$BACKEND_CHANGED" = true ]; then only="functions,$only"; fi
+          pnpm exec firebase deploy --only "$only" --force --project default
+        env:
+          BACKEND_CHANGED: ${{ needs.changes.outputs.backend }}
       # The bucket's CORS configuration, which the firebase CLI has no command
       # for. `--only storage` above deploys the ruleset and nothing else. This
       # was a manual step in the README until it turned out nobody had ever run
