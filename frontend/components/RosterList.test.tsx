@@ -635,4 +635,43 @@ describe('RosterList', () => {
 
 		expect(screen.getAllByRole('button', { name: 'Nudge' })).toHaveLength(1);
 	});
+	// Somebody who joined the app today: not in the squad, no answer, so no row
+	// and no pencil. The picker is the only way an admin can reach them.
+	it('lets an admin answer for somebody with no row, as an extra', async () => {
+		const onSetAnswer = vi.fn().mockResolvedValue(undefined);
+
+		render(
+			<ConfirmProvider>
+				<RosterList
+					memberUids={['alice']}
+					responses={[
+						response({ uid: 'bob', status: 'in', role: 'extra' }),
+						response({ uid: 'dave', status: 'out', role: 'extra' }),
+					]}
+					usersByUid={usersByUid}
+					onSetAnswer={onSetAnswer}
+				/>
+			</ConfirmProvider>
+		);
+
+		await tap('Add somebody');
+
+		// Alice is in the squad and Bob already has a row; Dave said out as an
+		// extra, which no group lists, so he is offered here.
+		expect(screen.queryByRole('button', { name: 'Alice Ng' })).not.toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Bob Lee' })).not.toBeInTheDocument();
+		expect(screen.getByRole('button', { name: 'Dave Kim' })).toBeInTheDocument();
+
+		await tap('Carol Diaz');
+		await tap(/They're in/);
+		await tap('Say they are in');
+
+		expect(onSetAnswer).toHaveBeenCalledWith('carol', 'in');
+	});
+
+	it('offers nobody outside the roster without a handler', () => {
+		render(<RosterList memberUids={['alice']} responses={[]} usersByUid={usersByUid} />);
+
+		expect(screen.queryByRole('button', { name: 'Add somebody' })).not.toBeInTheDocument();
+	});
 });
