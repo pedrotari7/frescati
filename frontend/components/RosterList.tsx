@@ -2,13 +2,14 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { PencilSquareIcon } from '@heroicons/react/24/outline';
+import { PencilSquareIcon, UserPlusIcon } from '@heroicons/react/24/outline';
 import * as stylex from '@stylexjs/stylex';
 import type { AppUser, GameResponse, ResponseStatus } from '@shared/types';
 import { isAbsent, isConfirmed, sortResponses } from '@shared/game';
 import { personRow } from '../lib/people';
 import type { AnswerChoice } from './AnswerSheet';
 import AnswerSheet from './AnswerSheet';
+import PersonPickerSheet from './PersonPickerSheet';
 import Avatar from './Avatar';
 import StatusPill from './StatusPill';
 import Button from './Button';
@@ -54,6 +55,7 @@ const styles = stylex.create({
 	struck: { textDecorationLine: 'line-through' },
 
 	pencil: { width: 16, height: 16 },
+	addIcon: { width: 20, height: 20 },
 });
 
 export interface RosterEntry {
@@ -227,6 +229,25 @@ const NudgeButton = ({ uid, onNudge }: { uid: string; onNudge: (uid: string) => 
 };
 
 /**
+ * Everybody signed up who has no row above, by name: not in the squad, and not
+ * an extra who said In. An extra who said Out is here too, because no group
+ * lists them, and this is the only way an admin can reach their answer.
+ *
+ * Somebody who joined the app this morning is the case this is for. They are
+ * not a member, have not answered, and so have no row and no pencil.
+ */
+const getOutsiders = (memberUids: string[], responses: GameResponse[], usersByUid: Map<string, AppUser>): AppUser[] => {
+	const listed = new Set([
+		...memberUids,
+		...responses.filter(response => response.status === 'in').map(response => response.uid),
+	]);
+
+	return [...usersByUid.values()]
+		.filter(person => !listed.has(person.uid))
+		.sort((a, b) => a.displayName.localeCompare(b.displayName));
+};
+
+/**
  * What the dialog asks before an admin answers for somebody.
  *
  * Every one of them ends on the same sentence, and it is the one worth saying:
@@ -320,6 +341,7 @@ const RosterList = ({
 	// row, so the answer the sheet draws comes off the live subscription instead
 	// of a copy taken when the icon was tapped.
 	const [answeringFor, setAnsweringFor] = useState<string | null>(null);
+	const [pickingOutsider, setPickingOutsider] = useState(false);
 
 	// The handler itself rather than a boolean beside it, so every use below is
 	// narrowed by the same check that decides whether to offer the button at all.
@@ -489,6 +511,33 @@ const RosterList = ({
 			/>
 
 			<Section title='Out' tone='out' entries={out} renderAnswer={answerButton} />
+
+			{/* Everybody else signed up to the app, for the player who joined
+			    today and texted rather than finding their way to the game. The
+			    same sheet and dialog as the pencil, so they join as an extra
+			    and the admin is told they will not hear about it. The picker
+			    comes down before the answer sheet goes up, as with the dialog. */}
+			{onSetAnswer && (
+				<>
+					<Button variant='ghost' fullWidth onClick={() => setPickingOutsider(true)}>
+						<UserPlusIcon {...stylex.props(styles.addIcon)} aria-hidden='true' />
+						Add somebody
+					</Button>
+
+					<PersonPickerSheet
+						open={pickingOutsider}
+						onClose={() => setPickingOutsider(false)}
+						title='Add somebody'
+						blurb='Anyone signed up who is not on the list above. They come in as an extra.'
+						searchLabel='Search by name'
+						people={getOutsiders(memberUids, responses, usersByUid)}
+						onPick={uid => {
+							setPickingOutsider(false);
+							setAnsweringFor(uid);
+						}}
+					/>
+				</>
+			)}
 
 			{answeringAbout && (
 				<AnswerSheet
